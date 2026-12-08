@@ -166,7 +166,9 @@ export default function TasksPageDesktop() {
         return counts
     }, [tasks])
     const allCount = tasks.length
-    const hiddenCount = TASK_BUCKETS.filter(b => !bucketCounts[b]).length
+    // Empty subteams fold away, except Captains, which always shows (as on mobile).
+    const foldsAway = (bucket: string) => bucket !== "captains" && !bucketCounts[bucket]
+    const hiddenCount = TASK_BUCKETS.filter(foldsAway).length
     const scopedTasks = bucketFilter === "all" ? tasks : tasks.filter(t => t.bucket === bucketFilter)
     const scopedLive = scopedTasks.filter(t => t.status !== "done")
     const unclaimedCount = scopedLive.filter(t => !t.assignee_id).length
@@ -351,7 +353,7 @@ export default function TasksPageDesktop() {
                     <aside className="box-border flex flex-col gap-0.5 border-r theme-border pr-5" style={{ flex: "1 1 190px", maxWidth: 240, minWidth: 180 }}>
                         <div className={`${typeH2} theme-subtext-color px-2 pt-1 pb-2`}>Subteam</div>
                         <RailRow active={bucketFilter === "all"} label="All tasks" count={allCount} onClick={() => setBucketFilter("all")} />
-                        {BUCKET_OPTIONS.filter(b => showEmpties || (bucketCounts[b.value] ?? 0) > 0).map(b => (
+                        {BUCKET_OPTIONS.filter(b => showEmpties || !foldsAway(b.value)).map(b => (
                             <RailRow key={b.value} active={bucketFilter === b.value} label={b.label} count={bucketCounts[b.value] ?? 0} onClick={() => setBucketFilter(b.value)} />
                         ))}
                         <button
