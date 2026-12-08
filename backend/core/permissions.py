@@ -191,19 +191,19 @@ def task_buckets() -> list[str]:
     Derived from the distinct ``subteam`` values in :data:`ROLE_DEFINITIONS`
     (in declaration order, de-duplicated) so the valid-bucket set can never drift
     from the roles that actually exist -- adding a subteam later needs no
-    separate bucket list to update. ``"general"`` is appended as the one bucket
-    with no corresponding subteam. This is the authoritative list endpoints
+    separate bucket list to update. ``"captains"`` and ``"general"`` are appended
+    as the buckets with no corresponding subteam. This is the authoritative list endpoints
     validate an incoming ``bucket`` against; there is deliberately no DB CHECK
     constraint mirroring it, so it stays a pure-Python edit.
 
-    :returns: E.g. ``["cad", "manufacturing", ..., "outreach", "general"]``.
+    :returns: E.g. ``["cad", "manufacturing", ..., "outreach", "captains", "general"]``.
     """
     subteams: list[str] = []
     for defn in ROLE_DEFINITIONS.values():
         subteam = get_perm(defn, "subteam")
         if subteam and subteam not in subteams:
             subteams.append(subteam)
-    return [*subteams, "general"]
+    return [*subteams, "captains", "general"]
 
 
 def can_role_moderate(actor_role: str | None, target_role: str | None) -> bool:

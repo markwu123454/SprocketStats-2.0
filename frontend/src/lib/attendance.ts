@@ -309,7 +309,7 @@ export interface AttendanceGroup {
  * group, and the captains when there are any. Empty groups are left out.
  */
 export function attendanceGroups(data: AttendanceData): AttendanceGroup[] {
-    const slugs: string[] = TASK_BUCKETS.filter(b => b !== "general")
+    const slugs: string[] = TASK_BUCKETS.filter(b => b !== "captains" && b !== "general")
     for (const m of data.members) if (m.subteam && !slugs.includes(m.subteam)) slugs.push(m.subteam)
     const groups: AttendanceGroup[] = slugs.map(slug => ({
         id: slug, label: bucketLabel(slug), subteam: true, members: data.members.filter(m => m.subteam === slug),
