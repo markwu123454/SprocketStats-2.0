@@ -22,23 +22,22 @@ changing it means rebuilding.
 
 ## Scripts
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Dev server with HMR, also reachable from other devices on your network |
-| `npm run build` | Production build into `dist/` |
-| `npm run preview` | Serves the production build locally |
-| `npm test` | Vitest, once (CI runs this on every PR that touches `frontend/`) |
-| `npm run lint` | ESLint |
+| Command           | What it does                                                           |
+|-------------------|------------------------------------------------------------------------|
+| `npm run dev`     | Dev server with HMR, also reachable from other devices on your network |
+| `npm run build`   | Production build into `dist/`                                          |
+| `npm run preview` | Serves the production build locally                                    |
+| `npm test`        | Vitest, once (CI runs this on every PR that touches `frontend/`)       |
+| `npm run lint`    | ESLint                                                                 |
 
 ## Layout
 
 - `src/pages/`: one file per route. Screens with separate desktop and mobile layouts
   have `*Desktop.tsx`, `*Mobile.tsx` and a `*Router.tsx` that picks between them;
   `pages/control/` is the control panel and `pages/events/` the event hub.
-- `src/components/`: shared components; `components/ui/` holds the primitives
-  (`Button`, `Dropdown`, `Sheet`, `FormFooter`, ...).
-- `src/lib/`: API clients, hooks and pure logic, with the unit tests beside them
-  (`*.test.ts`).
+- `src/components/`: shared components; `components/ui/` holds the primitives (`Button`, `Dropdown`, `Sheet`,
+  `FormFooter`, ...).
+- `src/lib/`: API clients, hooks and pure logic, with the unit tests beside them (`*.test.ts`).
 - `src/contexts/`, `src/layouts/`: app-wide providers and the app shell.
 - `public/seasons/<year>/`: each season's background art and wordmark. `public/teams/`:
   team icons plus team and event names, regenerated from The Blue Alliance by

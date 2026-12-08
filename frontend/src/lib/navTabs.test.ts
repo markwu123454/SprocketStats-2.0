@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { CORE_TABS, isMorePage, moreTabs } from "./navTabs"
+import { CORE_TABS, dashboardListTabs, isOffBarPage } from "./navTabs"
 import type { PermPolicy } from "./permissions"
 
 // Policies shaped like the backend's ROLE_DEFINITIONS entries (only the paths
@@ -37,30 +37,40 @@ describe("CORE_TABS", () => {
     })
 })
 
-describe("moreTabs", () => {
-    it("gives a member Leaderboards and Scouting", () => {
-        expect(moreTabs(MEMBER).map(t => t.label)).toEqual(["Leaderboards", "Scouting"])
+const barFor = (perms: PermPolicy) =>
+    CORE_TABS.filter(t => t.mobile && (!t.visible || t.visible(perms))).map(t => t.label)
+
+describe("the mobile bar", () => {
+    it("gives a member five tabs, Leaderboards last", () => {
+        expect(barFor(MEMBER)).toEqual(["Dashboard", "Meetings", "Events", "Tasks", "Leaderboards"])
     })
 
-    it("gives alumni Leaderboards only", () => {
-        expect(moreTabs(ALUMNI).map(t => t.label)).toEqual(["Leaderboards"])
-    })
-
-    it("gives a visitor no pages", () => {
-        expect(moreTabs(VISITOR)).toEqual([])
+    it("gives a visitor the dashboard, meetings and events", () => {
+        expect(barFor(VISITOR)).toEqual(["Dashboard", "Meetings", "Events"])
     })
 })
 
-describe("isMorePage", () => {
-    it("covers the pages the More sheet opens", () => {
-        for (const path of ["/leaderboards", "/scouting/scout", "/control", "/control/members", "/settings"]) {
-            expect(isMorePage(path)).toBe(true)
+describe("dashboardListTabs", () => {
+    it("gives a member every tab but the Dashboard, bar tabs included", () => {
+        expect(dashboardListTabs(MEMBER).map(t => t.label)).toEqual(["Meetings", "Events", "Tasks", "Leaderboards", "Scouting"])
+    })
+
+    it("drops what a role can't open", () => {
+        expect(dashboardListTabs(ALUMNI).map(t => t.label)).toEqual(["Meetings", "Events", "Tasks", "Leaderboards"])
+        expect(dashboardListTabs(VISITOR).map(t => t.label)).toEqual(["Meetings", "Events"])
+    })
+})
+
+describe("isOffBarPage", () => {
+    it("covers the pages with no tab in the bar", () => {
+        for (const path of ["/scouting", "/scouting/scout", "/control", "/control/members"]) {
+            expect(isOffBarPage(path)).toBe(true)
         }
     })
 
-    it("leaves bar pages and look-alike paths to the bar", () => {
-        for (const path of ["/dashboard", "/tasks", "/events/2025casj", "/controls", "/settings-old"]) {
-            expect(isMorePage(path)).toBe(false)
+    it("leaves bar pages, Settings and look-alike paths out", () => {
+        for (const path of ["/dashboard", "/tasks", "/leaderboards", "/events/2025casj", "/settings", "/controls", "/scouting-old"]) {
+            expect(isOffBarPage(path)).toBe(false)
         }
     })
 })

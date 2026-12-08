@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom"
+import SlideLink from "@/components/SlideLink"
 import { ChevronRight, UserX } from "lucide-react"
 import { focusRing } from "@/lib/uiClasses"
 import type { MeetingAbsence } from "@/lib/meetings"
@@ -23,7 +23,7 @@ export default function NextMeetingAbsencesCard({ absences, meetingLabel }: Next
     const shown = absences.slice(0, MAX_NAMES)
     const hidden = absences.length - shown.length
     return (
-        <Link
+        <SlideLink
             to="/meetings"
             className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`}
             style={{ background: "var(--theme-bg)", borderColor: "var(--theme-border)" }}
@@ -45,6 +45,6 @@ export default function NextMeetingAbsencesCard({ absences, meetingLabel }: Next
                 {hidden > 0 && <li className="px-1 py-0.5 text-sm theme-subtext-color">+{hidden} more</li>}
             </ul>
             <span className="mt-auto flex items-center gap-1 text-sm font-semibold theme-text-contrast">See reasons<ChevronRight size={16} aria-hidden="true" /></span>
-        </Link>
+        </SlideLink>
     )
 }

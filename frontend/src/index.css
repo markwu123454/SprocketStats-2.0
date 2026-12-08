@@ -221,6 +221,38 @@ html, body {
     }
 }
 
+/* Page slides on phones (lib/pageTransition.ts, design-system/motion.md). Only <main> moves:
+   the old page leaves to one side as the new one arrives from the other. The rest of the
+   screen (top bar, tab bar) crossfades in place over the same time. */
+@media (max-width: 767.98px) {
+    .app-page {
+        view-transition-name: page;
+    }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 220ms;
+}
+
+@keyframes sds-page-out-left  { to   { transform: translateX(-100%); } }
+@keyframes sds-page-out-right { to   { transform: translateX(100%); } }
+@keyframes sds-page-in-right  { from { transform: translateX(100%); } }
+@keyframes sds-page-in-left   { from { transform: translateX(-100%); } }
+
+:root[data-slide="forward"]::view-transition-old(page) {
+    animation: sds-page-out-left 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+:root[data-slide="forward"]::view-transition-new(page) {
+    animation: sds-page-in-right 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+:root[data-slide="back"]::view-transition-old(page) {
+    animation: sds-page-out-right 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+:root[data-slide="back"]::view-transition-new(page) {
+    animation: sds-page-in-left 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 1ms !important;

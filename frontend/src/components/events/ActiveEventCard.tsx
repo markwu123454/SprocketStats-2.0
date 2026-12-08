@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Link } from "react-router-dom"
+import SlideLink from "@/components/SlideLink"
 import { Check } from "lucide-react"
 import Dropdown from "@/components/ui/Dropdown"
 import { useIsOffline } from "@/contexts/authContext"
@@ -178,13 +178,13 @@ export default function ActiveEventCard({ active, hasHub, eventKey, seed, userId
                                     </span>
                                 )}
                                 {showMatches ? (
-                                    <Link to={`/events/${eventKey}/comp`} className={buttonClass()}>
+                                    <SlideLink to={`/events/${eventKey}/comp`} className={buttonClass()}>
                                         Go to matches
-                                    </Link>
+                                    </SlideLink>
                                 ) : hasPage ? (
-                                    <Link to={`/events/${eventKey}`} className={buttonClass()}>
+                                    <SlideLink to={`/events/${eventKey}`} className={buttonClass()}>
                                         View event
-                                    </Link>
+                                    </SlideLink>
                                 ) : null}
                             </>
                         ) : offline ? (
@@ -289,12 +289,12 @@ export default function ActiveEventCard({ active, hasHub, eventKey, seed, userId
             )}
 
             {hasHub && hasPage && promptOn && checkedIn === false && (
-                <Link
+                <SlideLink
                     to={`/events/${eventKey}`}
                     className={buttonClass({ variant: "text", className: "self-start" })}
                 >
                     View event
-                </Link>
+                </SlideLink>
             )}
         </div>
     )

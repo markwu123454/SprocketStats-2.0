@@ -9,8 +9,8 @@
 // who can edit the time OR the agenda; inside, the time and agenda editors are
 // each gated separately.
 //
-// Every surface — desktop sidebar accordion, collapsed-sidebar flyout, mobile
-// More sheet, and the route guard — filters this list through the same `visible`
+// Every surface — desktop sidebar accordion, collapsed-sidebar flyout, the
+// Dashboard's list on phones, and the route guard — filters this list through the same `visible`
 // predicate, so they never drift. Gating here is cosmetic; the backend still
 // enforces each action on the real endpoints.
 

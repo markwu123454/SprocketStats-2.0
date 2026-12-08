@@ -93,7 +93,7 @@ export default function App() {
                                         </Route>
                                         <Route path="/leaderboards" element={<PermGuard perm="leaderboards.view"><LeaderboardsPage/></PermGuard>}/>
                                         <Route path="/checkin"     element={<CheckinPage/>}/>
-                                        {/* The old mobile Other page; its links now live in the More sheet. */}
+                                        {/* The old mobile Other page; its links now live on the Dashboard. */}
                                         <Route path="/other"       element={<Navigate to="/dashboard" replace/>}/>
                                         <Route path="/scouting"    element={<PermGuard perm="scouting.view"><ScoutingPage/></PermGuard>}/>
                                         <Route path="/scouting/scout" element={<PermGuard perm="scouting.view"><ScoutingFormPage/></PermGuard>}/>

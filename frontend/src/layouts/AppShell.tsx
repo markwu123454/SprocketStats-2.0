@@ -1,18 +1,19 @@
-import { useState, useRef, useEffect, type ReactNode } from "react"
+import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react"
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth, useOnboardedUser } from "@/contexts/authContext"
 import {
-    Settings, LogOut, ChevronDown, ChevronLeft, LayoutGrid, PanelLeftClose, PanelLeftOpen, SlidersHorizontal,
+    Settings, LogOut, ChevronDown, ChevronLeft, PanelLeftClose, PanelLeftOpen, SlidersHorizontal,
 } from "lucide-react"
 import AccountSummary from "@/components/AccountSummary"
 import Avatar from "@/components/Avatar.tsx"
-import MoreSheet from "@/components/MoreSheet"
 import { OfflineLabel } from "@/components/Offline"
+import SlideLink from "@/components/SlideLink"
+import { barSlideDirection, routeRendered } from "@/lib/pageTransition"
 import { focusRing, menuRowClass, navActiveTint } from "@/lib/uiClasses"
 import NotificationGate from "@/components/NotificationGate.tsx"
 import PageErrorBoundary from "@/components/ErrorBoundary"
 import { can } from "@/lib/permissions"
-import { CORE_TABS, isMorePage } from "@/lib/navTabs"
+import { CORE_TABS, isOffBarPage } from "@/lib/navTabs"
 import { visibleSections, type ControlSection } from "@/lib/controlSections"
 import { useAppReady } from "@/contexts/appReadyContext"
 import { PageHeaderContext, type PageHeader } from "@/contexts/pageHeaderContext"
@@ -20,7 +21,7 @@ import { onNotificationNavigate, syncPushSubscription } from "@/lib/push"
 
 const NAV_TEXT_KEY = "nav-show-text"
 
-// One cell of the mobile bottom bar, shared by the tab links and the More button.
+// One cell of the mobile bottom bar.
 const barItemClass = `flex-1 min-w-0 min-h-12 flex flex-col items-center justify-center gap-0.5 transition-opacity focus-visible:ring-inset ${focusRing}`
 const barLabelClass = "font-medium text-[11px] text-center leading-tight"
 
@@ -40,9 +41,15 @@ export default function AppShell() {
     const [menuOpen, setMenuOpen] = useState(false)
     // The current page's title, set by the page through usePageHeader.
     const [pageHeader, setPageHeader] = useState<PageHeader | null>(null)
-    // The mobile More sheet: opened by the bar's More tab and by the avatar.
-    const [moreOpen, setMoreOpen] = useState(false)
     const menuRef       = useRef<HTMLDivElement>(null)
+    const mainRef       = useRef<HTMLElement>(null)
+
+    // <main> is the scroller and outlives the page, so a new page would open at the
+    // last one's scroll: a page tapped low on the Dashboard's list would open halfway down.
+    useLayoutEffect(() => { mainRef.current?.scrollTo({ top: 0 }) }, [location.pathname])
+
+    // A slide waits for the new route to render before it animates (lib/pageTransition.ts).
+    useLayoutEffect(() => { routeRendered() }, [location.key])
 
     const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
         localStorage.getItem("sidebar-collapsed") === "true"
@@ -76,8 +83,6 @@ export default function AppShell() {
         return () => document.removeEventListener("mousedown", onClickOutside)
     }, [])
 
-    useEffect(() => { setMoreOpen(false) }, [location.pathname])
-
     function toggleSidebar() {
         setSidebarCollapsed(prev => {
             const next = !prev
@@ -98,16 +103,19 @@ export default function AppShell() {
     const coreTabs = CORE_TABS.filter(t => !t.visible || t.visible(user.permissions))
 
     // Control Panel fans out into role-gated sub-pages; both this sidebar and the
-    // mobile More sheet filter the same list through the same predicate so they never drift.
+    // Dashboard's list on phones filter the same list through the same predicate so they never drift.
     const controlSections = visibleSections(user.permissions)
 
-    // Mobile bottom bar: the `mobile` core tabs plus More, whose sheet holds everything
-    // else (leaderboards, scouting, the Control Panel pages, settings) so the bar stays at 5.
+    // Mobile bottom bar: the `mobile` core tabs. The Dashboard lists everything else
+    // (scouting, the Control Panel pages) on phones, and the avatar opens Settings.
     const barTabs = coreTabs.filter(t => t.mobile)
-    // More shows as current on any page its sheet opens, and while the sheet is open
-    // (when no bar tab does, so only one tab is ever highlighted).
-    const onMorePage = isMorePage(location.pathname)
-    const moreActive = moreOpen || onMorePage
+    // A page with no tab in the bar counts as under the Dashboard on phones: its tab shows as current.
+    const offBarPage = isOffBarPage(location.pathname)
+    const barPaths = barTabs.map(t => t.to)
+    // Phones: every page but the Dashboard has a back arrow in place of the logo, to its
+    // parent if it names one, otherwise to the Dashboard, which lists every page.
+    const onDashboard = location.pathname === "/dashboard"
+    const phoneBack = pageHeader?.back ?? (onDashboard ? undefined : { to: "/dashboard", label: "Dashboard" })
 
     // The shell is the page's height, not the on-screen height: a phone keyboard
     // slides the page rather than resizing it (lib/viewport.ts).
@@ -128,18 +136,19 @@ export default function AppShell() {
                             {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
                         </button>
 
-                        {/* Phones, nested page: a back arrow in place of the logo. */}
-                        {pageHeader?.back && (
-                            <Link
-                                to={pageHeader.back.to}
-                                aria-label={`Back to ${pageHeader.back.label}`}
+                        {/* Phones, any page but the Dashboard: a back arrow in place of the logo. */}
+                        {phoneBack && (
+                            <SlideLink
+                                to={phoneBack.to}
+                                direction="back"
+                                aria-label={`Back to ${phoneBack.label}`}
                                 className={`md:hidden flex items-center justify-center w-11 h-11 -ml-1 rounded-lg theme-text ${focusRing}`}
                             >
                                 <ChevronLeft size={22} />
-                            </Link>
+                            </SlideLink>
                         )}
 
-                        <Link to="/dashboard" className={`${pageHeader?.back ? "hidden md:flex" : "flex"} items-center gap-2 shrink-0 select-none pl-1 md:pl-0 rounded-lg ${focusRing}`}>
+                        <Link to="/dashboard" className={`${phoneBack ? "hidden md:flex" : "flex"} items-center gap-2 shrink-0 select-none pl-1 md:pl-0 rounded-lg ${focusRing}`}>
                             <div className="relative w-8 h-8 shrink-0">
                                 <div
                                     className="size-8 shrink-0 scale-125"
@@ -220,18 +229,15 @@ export default function AppShell() {
                         )}
                     </div>
 
-                    {/* Mobile: the avatar opens the same More sheet as the bar's More tab. */}
-                    <div className="md:hidden shrink-0">
-                        <button
-                            onClick={() => setMoreOpen(true)}
-                            aria-label="Open account and more"
-                            aria-haspopup="dialog"
-                            aria-expanded={moreOpen}
-                            className={`flex items-center justify-center w-11 h-11 rounded-full hover:opacity-80 transition-opacity ${focusRing}`}
-                        >
-                            <Avatar name={user.name} picture={user.picture} size={32} />
-                        </button>
-                    </div>
+                    {/* Mobile: the avatar opens Settings, which holds the account and Sign out. */}
+                    <SlideLink
+                        to="/settings"
+                        aria-label="Settings"
+                        aria-current={isActive("/settings") ? "page" : undefined}
+                        className={`md:hidden shrink-0 flex items-center justify-center w-11 h-11 rounded-full hover:opacity-80 transition-opacity ${focusRing}`}
+                    >
+                        <Avatar name={user.name} picture={user.picture} size={32} />
+                    </SlideLink>
                     </div>
                 </div>
             </header>
@@ -290,7 +296,8 @@ export default function AppShell() {
                     </nav>
                 </aside>
 
-                <main className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden theme-scrollbar">
+                {/* app-page: the part that slides on phones (lib/pageTransition.ts). */}
+                <main ref={mainRef} className="app-page flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden theme-scrollbar">
                     <PageErrorBoundary>
                         <PageHeaderContext.Provider value={setPageHeader}>
                             <Outlet />
@@ -308,36 +315,23 @@ export default function AppShell() {
                 <div className="flex h-16">
                     {barTabs.map(({ to, label, icon: Icon }) => {
                         const current = isActive(to)
-                        const active = current && !moreOpen
+                        const active = current || (to === "/dashboard" && offBarPage)
                         return (
-                            <Link
+                            <SlideLink
                                 key={to}
                                 to={to}
+                                direction={barSlideDirection(barPaths, location.pathname, to)}
                                 aria-current={current ? "page" : undefined}
                                 aria-label={showNavText ? undefined : label}
                                 className={`${barItemClass} ${active ? "theme-text-contrast" : "theme-text opacity-70"}`}
                             >
                                 <Icon size={21} strokeWidth={active ? 2.4 : 1.8} />
                                 {showNavText && <span className={barLabelClass}>{label}</span>}
-                            </Link>
+                            </SlideLink>
                         )
                     })}
-                    <button
-                        type="button"
-                        onClick={() => setMoreOpen(true)}
-                        aria-haspopup="dialog"
-                        aria-expanded={moreOpen}
-                        aria-current={onMorePage ? "page" : undefined}
-                        aria-label={showNavText ? undefined : "More"}
-                        className={`${barItemClass} ${moreActive ? "theme-text-contrast" : "theme-text opacity-70"}`}
-                    >
-                        <LayoutGrid size={21} strokeWidth={moreActive ? 2.4 : 1.8} />
-                        {showNavText && <span className={barLabelClass}>More</span>}
-                    </button>
                 </div>
             </nav>
-
-            {moreOpen && <MoreSheet onClose={() => setMoreOpen(false)} />}
 
             <NotificationGate />
 
@@ -374,7 +368,7 @@ function HeaderBadge({ badge }: { badge: NonNullable<PageHeader["badge"]> }) {
  * the sub-items navigate. Collapsed sidebar → the parent becomes an icon with a
  * hover flyout listing the same sub-items (there's no room for inline text).
  * Both drive the pre-filtered `sections`, so a user only ever sees what their
- * role grants. On mobile the More sheet lists the same sections.
+ * role grants. On phones the Dashboard lists the same sections.
  */
 function ControlPanelNav({
     sections,
@@ -389,7 +383,7 @@ function ControlPanelNav({
     const [open, setOpen] = useState(parentActive)
 
     // Keep the accordion open whenever we're on a control route (deep-link, or
-    // navigating in from the mobile More sheet then resizing the window up).
+    // opening one from the Dashboard on a phone then resizing the window up).
     useEffect(() => { if (parentActive) setOpen(true) }, [parentActive])
 
     const rowClass = (active: boolean) => [

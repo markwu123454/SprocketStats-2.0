@@ -1,10 +1,11 @@
 import {useEffect, useState, type ReactNode} from "react"
-import { Link } from "react-router-dom"
+import SlideLink from "@/components/SlideLink"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { useBootstrapped } from "@/contexts/bootstrapContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import { Calendar, ChevronRight, ListChecks, LogIn, QrCode, ScanLine, UserX } from "lucide-react"
 import Avatar from "@/components/Avatar.tsx"
+import DashboardPageList from "@/components/DashboardPageList"
 import MyCodeDialog from "@/components/MyCodeDialog"
 import ScannerDialog from "@/components/ScannerDialog"
 import Skeleton from "@/components/ui/Skeleton"
@@ -240,7 +241,7 @@ export default function DashboardPage() {
             {/* As many 20rem-or-wider columns as fit, so wide screens get more cards per row. */}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
                 {/* This week's meeting */}
-                <Link to="/meetings" className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`} style={cardStyle}>
+                <SlideLink to="/meetings" className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`} style={cardStyle}>
                     <div className="flex items-center justify-between">
                         <span className="text-sm font-medium theme-text opacity-70">This week</span>
                         <Calendar size={18} className="theme-text-contrast opacity-80" />
@@ -278,7 +279,7 @@ export default function DashboardPage() {
                         </p>
                     )}
                     <span className="mt-auto flex items-center gap-1 text-sm font-semibold theme-text-contrast">{myAbsence ? "Change on Meetings" : "View meetings"}<ChevronRight size={16} aria-hidden="true" /></span>
-                </Link>
+                </SlideLink>
 
                 {/* Kiosk check-in status */}
                 <div className="rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm" style={cardStyle}>
@@ -326,6 +327,9 @@ export default function DashboardPage() {
                         </>
                     )}
                 </div>
+
+                {/* Phones: the pages the bottom bar has no room for */}
+                <DashboardPageList />
 
                 {/* Who's out -- leads/captains/mentors only, and only when someone is */}
                 {target && showOthersAbsent && (
@@ -376,7 +380,7 @@ export default function DashboardPage() {
                                             )
                                         }
                                         return (
-                                            <Link
+                                            <SlideLink
                                                 key={task.id}
                                                 to="/tasks"
                                                 state={{ bucket: "all", who: "me", taskId: task.id } satisfies TasksPageState}
@@ -391,18 +395,18 @@ export default function DashboardPage() {
                                                         </span>
                                                     ))}
                                                 </p>
-                                            </Link>
+                                            </SlideLink>
                                         )
                                     })}
                                 </div>
-                                <Link
+                                <SlideLink
                                     to="/tasks"
                                     state={{ bucket: "all", who: "me" } satisfies TasksPageState}
                                     className="text-sm theme-text-contrast hover:underline flex items-center gap-1 self-start"
                                 >
                                     {myTasks.length > 5 ? `View all (${myTasks.length})` : "Open tasks"}
                                     <ChevronRight size={14} />
-                                </Link>
+                                </SlideLink>
                             </>
                         )}
                     </div>
