@@ -7,6 +7,8 @@ interface AreaInputProps {
     /** Existing area names to suggest -- see `areaSuggestions`. */
     suggestions: string[]
     placeholder?: string
+    /** Ties the field to its <label htmlFor>. */
+    id?: string
     className?: string
     style?: CSSProperties
 }
@@ -17,7 +19,7 @@ interface AreaInputProps {
  * name is just as valid as picking an existing one. The suggestion list only
  * appears while the field is focused and something matches.
  */
-export default function AreaInput({ value, onChange, suggestions, placeholder, className, style }: AreaInputProps) {
+export default function AreaInput({ value, onChange, suggestions, placeholder, id, className, style }: AreaInputProps) {
     const [focused, setFocused] = useState(false)
     const [highlight, setHighlight] = useState(-1)
 
@@ -58,6 +60,7 @@ export default function AreaInput({ value, onChange, suggestions, placeholder, c
     return (
         <div style={{ position: "relative", minWidth: 0 }}>
             <input
+                id={id}
                 value={value}
                 onChange={e => { onChange(e.target.value); setHighlight(-1); setFocused(true) }}
                 onFocus={() => setFocused(true)}

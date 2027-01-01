@@ -9,7 +9,8 @@ Buttons follow Material 3's emphasis ladder, mapped to season tokens.
 | **Text** | No fill, muted label | Cancel and low-emphasis actions |
 | **Danger** | Text style in `--theme-danger`, with a border when standalone | Delete, remove |
 | **Icon** | 44px target, `aria-label` required | Close, overflow |
-| **FAB** | Mobile only, bottom-right, above the tab bar | Create on a list screen |
+| **FAB** | Bottom-right at every width: above the tab bar on phones, in the corner on web | Create on a list screen |
+| **Compact** | `compactButtonClass`: 32px tall, `text-xs`, with an invisible 44px hit area | The one action on a card, or a small add button in a dense row |
 | **Brand-locked** | Native brand colors | Google sign-in |
 
 ## Size
@@ -41,7 +42,7 @@ primary at the far end.
 ```
 
 **Buttons are anchored.** Form actions live in `FormFooter`, dialog actions in the dialog's
-footer, and list-screen create actions in a FAB (mobile) or the page header (web). A form
+footer, and list-screen create actions in a FAB at every width, hidden while a side panel it would cover is open. A form
 action never sits mid-content or scrolls away. See [forms](forms.md).
 
 ## Decisions
@@ -53,6 +54,9 @@ action never sits mid-content or scrolls away. See [forms](forms.md).
 - **Trailing primary replaces Save-then-Cancel.** Material 3 puts the confirming action at
   the far end, which also lands under a right thumb. `EventScheduleEditor.tsx:281` is the outlier.
 - **Mobile footer buttons are 48px,** matching the M3 target for a repeated, important tap.
+- **Small buttons keep a 44px target.** A 44px button on every task card would make the card mostly
+  button, so a compact one looks 32px and its `before` box takes the other 12px. Leave 12px between rows of
+  them so the boxes don't overlap. Anywhere with room uses a normal `Button`.
 - **Disabled is 40% everywhere.** The code has 40, 45 and 50.
 - **Save is not disabled for validation.** See [forms](forms.md).
 
@@ -61,4 +65,3 @@ action never sits mid-content or scrolls away. See [forms](forms.md).
 All buttons use the shared `Button` / `buttonClass`, in the documented order. What is left:
 
 - `MembersPage.tsx` desktop grid action buttons (32px) and the `MeetingHoursEditor.tsx` / `AttendancePage.tsx` calendar day cells (38px) keep their dense sizes, because the grid and calendar geometry is fixed. They are `default`-size violations on purpose; revisit with the grid.
-- `TasksPageDesktop.tsx` `TaskRow` keeps its hand-built chips and icon buttons (inline styles at 17/24/28px). They are part of the row's fixed geometry.

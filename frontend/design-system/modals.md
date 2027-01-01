@@ -25,7 +25,7 @@ Choose by the job, then let the breakpoint choose the form.
 
 | Property | Spec |
 |---|---|
-| Height | Menus fit their content up to 60dvh. Forms and searchable lists use up to 92dvh |
+| Height | Menus fit their content up to 60dvh. Forms, searchable lists and the calendar use up to 92dvh, so a six-week month shows whole |
 | Scrim | `rgba(0,0,0,.5)`; tap dismisses |
 | Drag zone | Handle and header only |
 | Dismiss on release | Dragged past 25% of height, or flicked faster than 0.5px/ms |
@@ -51,6 +51,19 @@ Choose by the job, then let the breakpoint choose the form.
 Alert copy names the action: "Delete this day's itinerary?" with **Cancel** and **Delete**,
 never "Are you sure?" with OK.
 
+A sheet's title stays on one line, so it names the kind of thing ("Task"). Text people wrote, such as a
+task's title, goes first in the content, where it can wrap.
+
+## Errors inside a sheet or dialog
+
+A sheet covers the page, so an error shown on the page behind it is never seen. Show it in the
+surface the action came from, pinned at the bottom so it's visible at any scroll position:
+
+- **A form:** a `Notice` directly above the `FormFooter`, inside the Sheet's `footer`.
+- **Details with no form** (a task): a `Notice` in a `FormFooter` that appears only with the error.
+
+Once the sheet closes the error goes with it.
+
 ## Building one
 
 Every centred modal renders through `components/ui/Dialog.tsx`: `ConfirmDialog` (alert dialog),
@@ -69,7 +82,7 @@ close, the Tab trap and Esc. A new modal surface uses that hook rather than repe
 | 10 | Sticky headers and footers within a page |
 | 30 | App chrome, FAB |
 | 40 | Anchored menus, tooltips |
-| 50 | Sheets and dialogs |
+| 50 | Sheets and dialogs, and the `DatePicker` calendar, which can open from inside one |
 | 60 | Alert dialog over a sheet |
 | 100 | Required notice gate |
 | 110 | Snackbar, update prompt |
@@ -86,7 +99,7 @@ close, the Tab trap and Esc. A new modal surface uses that hook rather than repe
 - **Sheets have one open height.** Multi-stop sheets add a state to discover, and these forms gain
   nothing from a half-open view. The login sheet keeps its peek stop as a hero composition.
 - **A new `radius-sheet` token allows `rounded-2xl`.** The old doc banned it, but sheets and
-  dialogs across the app use it. The 22px at `TasksPageMobile.tsx:957` comes onto this value.
+  dialogs across the app use it. Every sheet uses this value.
 - **One shared sheet.** Extract it from `EventEditSheet.tsx`, which already switches between sheet
   and dialog at `md`, and add the drag behavior.
 

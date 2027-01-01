@@ -47,6 +47,8 @@ export interface TaskBoard {
     people: Person[]
     loading: boolean
     loadError: string | null
+    /** Loads tasks and people again after a `loadError`. */
+    retryLoad: () => Promise<void>
     actionError: string | null
     setActionError: (message: string | null) => void
 
@@ -420,7 +422,7 @@ export function useTaskBoard(): TaskBoard {
     const todayMs = startOfTodayMs()
 
     return {
-        tasks, people, loading, loadError, actionError, setActionError,
+        tasks, people, loading, loadError, retryLoad: load, actionError, setActionError,
         canAssign, readOnly, mySubteam, canEditTask, canChangeStatus, offline,
         todayMs, unread,
         runAction, handleClaim, handleDelete, applyTask, bumpNoteCount,

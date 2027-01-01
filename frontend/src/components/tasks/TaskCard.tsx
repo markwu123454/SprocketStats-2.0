@@ -4,7 +4,7 @@ import { bucketLabel } from "@/lib/taskBuckets"
 import { PRIORITY_LABEL, reviewTask, type Task } from "@/lib/tasksApi"
 import { DANGER_RED, MONTHS, isOverdue, tint } from "@/lib/taskFormat"
 import type { TaskBoard } from "@/lib/useTaskBoard"
-import { focusRing } from "@/lib/uiClasses"
+import { compactButtonClass, focusRing } from "@/lib/uiClasses"
 
 /**
  * One task on the board, the same on every screen: title, subteam and area,
@@ -38,7 +38,7 @@ export default function TaskCard({ task, board, currentUserId, selected, highlig
     return (
         <div
             data-task-id={task.id}
-            className="relative rounded-xl border p-3 flex flex-col gap-2 transition-colors hover:border-(--theme-outline)"
+            className="relative isolate rounded-xl border p-3 flex flex-col gap-2 transition-colors hover:border-(--theme-outline)"
             style={{
                 background: critical ? `color-mix(in oklch, ${DANGER_RED} 8%, var(--theme-bg))` : "var(--theme-bg)",
                 borderColor: selected || highlighted ? "var(--theme-text-contrast)" : critical ? tint("--theme-danger", 55) : "var(--theme-border)",
@@ -57,19 +57,18 @@ export default function TaskCard({ task, board, currentUserId, selected, highlig
                 <span className="text-xs theme-subtext-color truncate">{where}</span>
             </div>
 
-            <div className="relative flex flex-wrap items-center gap-x-2 gap-y-1.5 min-h-7">
+            <div className="relative flex flex-wrap items-center gap-x-2 gap-y-1.5 min-h-8">
                 {people.length > 0 ? (
                     <span className="pointer-events-none flex items-center">
                         {people.slice(0, 4).map((p, i) => (
                             <TaskAvatar key={p.id} name={p.name} picture={p.picture} title={p.name ?? undefined}
-                                style={{ marginLeft: i === 0 ? 0 : -6, border: "1.5px solid var(--theme-bg)" }} />
+                                style={{ marginLeft: i === 0 ? 0 : -8, border: "1.5px solid var(--theme-bg)" }} />
                         ))}
                         {people.length > 4 && <span className="ml-1 text-xs theme-subtext-color">+{people.length - 4}</span>}
                     </span>
                 ) : canClaim ? (
                     <button type="button" onClick={() => void board.handleClaim(task.id)}
-                        className={`relative z-10 h-7 px-3 rounded-full border border-dashed text-xs font-semibold theme-text-contrast hover:bg-(--ag-grid-selected-bg) ${focusRing}`}
-                        style={{ borderColor: "var(--theme-text-contrast)" }}>
+                        className={`${compactButtonClass} z-10 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
                         Claim
                     </button>
                 ) : (
@@ -78,15 +77,15 @@ export default function TaskCard({ task, board, currentUserId, selected, highlig
 
                 {canReview && (
                     <button type="button" onClick={() => void board.runAction(() => reviewTask(task.id))}
-                        className={`relative z-10 h-7 px-3 rounded-lg text-xs font-bold theme-accent-fill hover:opacity-90 ${focusRing}`}>
+                        className={`${compactButtonClass} z-10 theme-accent-fill hover:opacity-90`}>
                         Review
                     </button>
                 )}
 
-                <span className="pointer-events-none ml-auto flex items-center gap-2.5 text-xs whitespace-nowrap">
+                <span className="pointer-events-none ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
                     {task.note_count > 0 && (
                         <span className="flex items-center gap-1" style={{ color: unread > 0 ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)" }}>
-                            <MessageSquare size={13} aria-hidden="true" />
+                            <MessageSquare size={14} aria-hidden="true" />
                             {task.note_count}
                             {unread > 0 && <span className="sr-only">, {unread} new</span>}
                             {unread > 0 && <span aria-hidden="true" className="size-1.5 rounded-full" style={{ background: "var(--theme-text-contrast)" }} />}

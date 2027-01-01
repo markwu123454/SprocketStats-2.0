@@ -70,12 +70,12 @@ export default function TaskDetail({ task, board, user, people, onEdit }: {
                                         aria-checked={active}
                                         disabled={!allowed && !active}
                                         onClick={() => { if (!active && allowed) void run(() => updateTask(task.id, { status: s })) }}
-                                        className={`flex-1 min-w-0 min-h-10 rounded-lg text-xs sm:text-sm font-semibold disabled:cursor-not-allowed ${focusRing}`}
+                                        className={`flex-1 min-w-0 min-h-11 md:min-h-10 rounded-lg text-xs sm:text-sm font-semibold disabled:cursor-not-allowed ${focusRing}`}
                                         style={{
                                             background: active ? "var(--theme-bg)" : "transparent",
                                             color: active ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)",
                                             boxShadow: active ? "0 0 0 1px var(--theme-border)" : "none",
-                                            opacity: !allowed && !active ? 0.5 : 1,
+                                            opacity: !allowed && !active ? 0.4 : 1,
                                         }}
                                     >
                                         {STATUS_LABEL[s]}
@@ -108,9 +108,7 @@ export default function TaskDetail({ task, board, user, people, onEdit }: {
                             <TaskAvatar name={task.assignee_name} picture={task.assignee_picture} />
                             <span className="text-sm theme-text truncate">{task.assignee_name}</span>
                             {writable && task.assignee_id === user.id && !done && (
-                                <button type="button" onClick={() => void run(() => leaveTask(task.id))} className={`ml-auto text-xs theme-subtext-color hover:text-(--theme-danger) ${focusRing}`}>
-                                    Release
-                                </button>
+                                <Button variant="text" className="ml-auto shrink-0" onClick={() => void run(() => leaveTask(task.id))}>Release</Button>
                             )}
                         </span>
                     ) : writable && !done ? (
@@ -161,14 +159,16 @@ export default function TaskDetail({ task, board, user, people, onEdit }: {
                 />
             </div>
 
-            <div className="border-t theme-border pt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs theme-subtext-color">
-                <span>{formatPosted(task.created_at)}{task.created_by_name ? ` by ${task.created_by_name}` : ""}</span>
-                {task.finished_by_name && <span>Finished by {task.finished_by_name}</span>}
+            <div className="border-t theme-border pt-3 flex flex-col gap-2">
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs theme-subtext-color">
+                    <span>{formatPosted(task.created_at)}{task.created_by_name ? ` by ${task.created_by_name}` : ""}</span>
+                    {task.finished_by_name && <span>Finished by {task.finished_by_name}</span>}
+                </div>
                 {canEdit && (
-                    <span className="ml-auto flex items-center gap-1">
-                        <Button variant="text" onClick={onEdit}><Pencil size={15} aria-hidden="true" />Edit</Button>
-                        <Button variant="danger" onClick={() => void board.handleDelete(task)}><Trash2 size={15} aria-hidden="true" />Delete</Button>
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                        <Button variant="danger" className="-ml-4" onClick={() => void board.handleDelete(task)}><Trash2 size={16} aria-hidden="true" />Delete</Button>
+                        <Button variant="outlined" onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit</Button>
+                    </div>
                 )}
             </div>
         </div>

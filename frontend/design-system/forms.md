@@ -72,14 +72,16 @@ Staged list edits, like Members, do use the footer, scoped to the list container
 | Date | Shared `DatePicker` from `components/ui/DatePicker.tsx`; Sprocket calendar on every date field, including recurrence end dates |
 | Short choice set | Segmented buttons, 2 to 4 options |
 
-Validate a field on blur and on Save, never on each keystroke. Clear an error as soon as
+Validate a field on Save, and on blur once it has been edited, never on each keystroke. Leaving an
+untouched field shows nothing: someone reaching for Cancel hasn't made a mistake. Clear an error as soon as
 the input becomes valid.
 
 ## Calendars and aligned date fields
 
 - Use `DatePicker` for new or updated date controls. Do not use native `input type="date"` or a browser/OS calendar. Meeting date and repeat-until fields must use the same calendar.
 - Keep the Sprocket month navigation, seven-column weekday grid, accent selection, and scheduled-date dots. Use semantic theme tokens and the shared focus ring.
-- On desktop, anchor the calendar to its field and keep it inside the viewport. On mobile, use the shared drag sheet. Escape and outside dismissal return focus to the trigger; every date has a full accessible date label.
+- On desktop, anchor the calendar to its field and keep it inside the viewport. On mobile, use the shared drag sheet at its form height, so every week is on screen without scrolling. Escape and outside dismissal return focus to the trigger; every date has a full accessible date label.
+- For an optional date pass `clearable`, which adds **Clear date** to the calendar once a date is picked.
 - Pass date-only values as local `YYYY-MM-DD` keys. Apply minimum dates in the picker, so a recurrence cannot end before its first meeting.
 - Date triggers are full-width, 44px tall, and use `inputClass`, a leading calendar icon, and a trailing chevron. Give every trigger an accessible field label.
 - Align related rows with the same equal-width two-column grid and `gap-4`; stack both rows below `sm`. Use `min-w-0` and truncate trigger text rather than letting long dates resize columns. Repeat/until fields and start/end time wheels share column edges and gutters.
@@ -100,8 +102,7 @@ the input becomes valid.
 
 All forms now use `FormFooter` (the migration table is complete). What is left needs new behaviour:
 
-- The pristine rule: Save is enabled whenever the form is not busy, not only after a change. Dirtiness is tracked only to guard exits (`useDiscardGuard`), not to gate Save.
+- The pristine rule: only the task form follows it. Elsewhere Save is enabled whenever the form is not busy, not only after a change. Dirtiness is tracked only to guard exits (`useDiscardGuard`), not to gate Save.
 - "Discard changes?" does not cover browser Back / popstate (`BrowserRouter` cannot cancel it reliably), programmatic `navigate()` calls, or switching to another row's editor in place (`MeetingHoursEditor` row Edit, `RosterPage` pencil, the Tags and Attendance forms, which save immediately or hold no edits).
 - `NotificationDetailPage.tsx`: an invalid form keeps Save enabled and reports the error on press, instead of disabling Save or showing field errors first. Changing it alters validation behaviour.
 - `OnboardingShared.tsx` `SimpleDropdown` is a separate hand-built select, not the shared `Dropdown`. It should move to `Dropdown` once that can render in the onboarding flow.
-- `TasksPageDesktop.tsx` and `TasksPageMobile.tsx` still duplicate content (note thread, task form fields, row pieces). Principle 5 wants a `TasksShared.tsx`; extracting it moves handlers and is a refactor, not a restyle.

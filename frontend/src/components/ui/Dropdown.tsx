@@ -34,6 +34,11 @@ interface DropdownProps {
     onOpenChange?: (open: boolean) => void
 }
 
+/** What the trigger is called: "Subteam: CAD". A value that already starts with the label ("Sort: Priority") isn't doubled. */
+function triggerName(label: string, text: string): string {
+    return text.startsWith(`${label}:`) ? text : `${label}: ${text}`
+}
+
 export default function Dropdown({
                                      value,
                                      options,
@@ -261,6 +266,9 @@ export default function Dropdown({
                 disabled={disabled || options.length === 0}
                 onClick={toggleOpen}
                 onKeyDown={onKeyDown}
+                aria-haspopup="listbox"
+                aria-expanded={showMenu}
+                aria-label={label ? triggerName(label, selected ? selected.label : placeholder) : undefined}
                 className={`flex items-center justify-between gap-2 w-full text-left transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${focusRing} ${triggerClassName}`}
             >
                 <span className="truncate">{selected ? selected.label : placeholder}</span>

@@ -1,7 +1,8 @@
 import { useState } from "react"
+import { Plus, X } from "lucide-react"
 import Dropdown from "@/components/ui/Dropdown"
 import type { Person, Task } from "@/lib/tasksApi"
-import { focusRing, typeH2 } from "@/lib/uiClasses"
+import { compactButtonClass, focusRing, typeH2 } from "@/lib/uiClasses"
 
 const detailLabelClass = `${typeH2} theme-subtext-color`
 
@@ -18,8 +19,8 @@ export interface ContributorsSectionProps {
     onLeave: () => void
 }
 
-/** Its own component (rather than inline in TaskRow) so `addingContributor`
- *  resets every time the row's detail panel mounts, instead of surviving a
+/** Its own component (rather than inline in TaskDetail) so `addingContributor`
+ *  resets every time the details open, instead of surviving a
  *  collapse/re-expand as a stale "picker open" flag. */
 export default function ContributorsSection({ task, canAssign, readOnly, currentUserId, people, dropdownTriggerClassName, onAddSelf, onAddOther, onRemoveContributor, onLeave }: ContributorsSectionProps) {
     const [addingContributor, setAddingContributor] = useState(false)
@@ -36,31 +37,23 @@ export default function ContributorsSection({ task, canAssign, readOnly, current
     const showAddContributor = contributorsAllowed && (canAssign ? addOtherOptions.length > 0 : (!isAssignee && !isContributor))
 
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+        <div className="flex flex-col gap-2">
             <span className={detailLabelClass}>Helping</span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
                 {task.contributors.map(c => {
                     const removable = !readOnly && (canAssign || c.id === currentUserId)
                     return (
-                        <span
-                            key={c.id}
-                            style={{
-                                display: "flex", alignItems: "center", gap: 6, height: 28,
-                                padding: removable ? "0 8px 0 12px" : "0 12px", borderRadius: 999,
-                                border: "1px solid var(--theme-border)", color: "var(--theme-text)",
-                            }}
-                            className="text-xs"
-                        >
+                        <span key={c.id} className={`flex items-center min-h-8 pl-3 rounded-full border theme-border text-xs theme-text ${removable ? "" : "pr-3"}`}>
                             <span>{c.display_name}</span>
                             {removable && (
+                                /* 32px to look at, 44px to tap, like compactButtonClass. */
                                 <button
                                     type="button"
-                                    onClick={e => { e.stopPropagation(); if (canAssign) onRemoveContributor(c.id); else onLeave() }}
+                                    onClick={() => { if (canAssign) onRemoveContributor(c.id); else onLeave() }}
                                     aria-label={`Remove ${c.display_name}`}
-                                    className={`hover:text-(--theme-danger) text-xs theme-subtext-color ${focusRing}`}
-                                    style={{ font: "inherit", border: "none", background: "transparent", padding: 0, cursor: "pointer" }}
+                                    className={`relative size-8 grid place-items-center rounded-full cursor-pointer theme-subtext-color hover:text-(--theme-danger) before:absolute before:-inset-1.5 before:content-[''] ${focusRing}`}
                                 >
-                                    ✕
+                                    <X size={14} aria-hidden="true" />
                                 </button>
                             )}
                         </span>
@@ -69,12 +62,12 @@ export default function ContributorsSection({ task, canAssign, readOnly, current
                 {showAddContributor && (
                     addingContributor ? (
                         /* `defaultOpen`: this picker only exists because the
-                           user just clicked "+ Add", so it opens straight into
+                           user just clicked "Add", so it opens straight into
                            the roster instead of making them click it a second
                            time. Dismissing it without choosing anyone puts the
-                           "+ Add" pill back, rather than stranding a closed
+                           "Add" button back, rather than stranding a closed
                            picker that would need that second click anyway. */
-                        <div className="w-44" onClick={e => e.stopPropagation()}>
+                        <div className="w-44">
                             <Dropdown
                                 value=""
                                 onChange={v => { onAddOther(v); setAddingContributor(false) }}
@@ -90,15 +83,10 @@ export default function ContributorsSection({ task, canAssign, readOnly, current
                     ) : (
                         <button
                             type="button"
-                            onClick={e => { e.stopPropagation(); if (canAssign) setAddingContributor(true); else onAddSelf() }}
-                            className={`hover:border-(--theme-text-contrast) hover:text-(--theme-text-contrast) text-xs ${focusRing}`}
-                            style={{
-                                font: "inherit", background: "transparent",
-                                height: 28, padding: "0 12px", borderRadius: 999, border: "1px dashed var(--theme-outline)",
-                                cursor: "pointer", display: "grid", placeItems: "center", color: "var(--theme-subtext-color)",
-                            }}
+                            onClick={() => { if (canAssign) setAddingContributor(true); else onAddSelf() }}
+                            className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}
                         >
-                            {canAssign ? "+ Add" : "+ Join"}
+                            <Plus size={14} aria-hidden="true" />{canAssign ? "Add" : "Join"}
                         </button>
                     )
                 )}

@@ -169,7 +169,7 @@ See [design-system/navigation.md](design-system/navigation.md) and [modals](desi
 ### 3.11 Button (`components/ui/Button`, `buttonClass`)
 
 - **Anatomy:** label and optional leading lucide icon, `gap-2`, `text-sm font-semibold`.
-- **Variants:** `filled` (the one primary), `outlined`, `text`, `danger`, `dangerOutlined`, `icon` (44px square), `fab` (mobile only). Sizes: `default` (44px mobile, 40px web), `footer` (48px mobile, 40px web), `hero` (52px, `rounded-xl`, auth only).
+- **Variants:** `filled` (the one primary), `outlined`, `text`, `danger`, `dangerOutlined`, `icon` (44px square), `fab` (list-screen create, every width). Sizes: `default` (44px mobile, 40px web), `footer` (48px mobile, 40px web), `hero` (52px, `rounded-xl`, auth only).
 - **States:** hover and pressed are opacity; disabled is `opacity-40 cursor-not-allowed`; focus is the `focusRing` accent ring, keyboard only.
 - **Rules:** `type="button"` unless it submits. Use `buttonClass` for an `<a>` that looks like a button. One `filled` per surface, in the order Delete, Cancel, primary. Order and wording: [buttons.md](design-system/buttons.md).
 
