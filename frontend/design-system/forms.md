@@ -80,7 +80,7 @@ the input becomes valid.
 
 - Use `DatePicker` for new or updated date controls. Do not use native `input type="date"` or a browser/OS calendar. Meeting date and repeat-until fields must use the same calendar.
 - Keep the Sprocket month navigation, seven-column weekday grid, accent selection, and scheduled-date dots. Use semantic theme tokens and the shared focus ring.
-- On desktop, anchor the calendar to its field and keep it inside the viewport. On mobile, use the shared drag sheet. Escape and outside dismissal return focus to the trigger; every date has a full accessible date label.
+- On desktop, anchor the calendar to its field and keep it inside the viewport. On mobile, use the shared drag sheet at its form height, so every week is on screen without scrolling. Escape and outside dismissal return focus to the trigger; every date has a full accessible date label.
 - For an optional date pass `clearable`, which adds **Clear date** to the calendar once a date is picked.
 - Pass date-only values as local `YYYY-MM-DD` keys. Apply minimum dates in the picker, so a recurrence cannot end before its first meeting.
 - Date triggers are full-width, 44px tall, and use `inputClass`, a leading calendar icon, and a trailing chevron. Give every trigger an accessible field label.

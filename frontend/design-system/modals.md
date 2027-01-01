@@ -25,7 +25,7 @@ Choose by the job, then let the breakpoint choose the form.
 
 | Property | Spec |
 |---|---|
-| Height | Menus fit their content up to 60dvh. Forms and searchable lists use up to 92dvh |
+| Height | Menus fit their content up to 60dvh. Forms, searchable lists and the calendar use up to 92dvh, so a six-week month shows whole |
 | Scrim | `rgba(0,0,0,.5)`; tap dismisses |
 | Drag zone | Handle and header only |
 | Dismiss on release | Dragged past 25% of height, or flicked faster than 0.5px/ms |

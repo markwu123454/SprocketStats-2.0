@@ -107,7 +107,8 @@ export default function DatePicker({ value, onChange, label, prefix, min, marked
             <span className="truncate">{value ? dateLabel(parseDate(value)) : "Choose date"}</span>
             <ChevronDown size={14} className="theme-subtext-color shrink-0 ml-auto" aria-hidden="true" />
         </button>
-        {open && (mobile ? <Sheet title={label} kind="menu" onClose={close}>{calendar}</Sheet> : createPortal(<>
+        {/* Not kind="menu": its 60% height cap hides the last week of a long month. */}
+        {open && (mobile ? <Sheet title={label} onClose={close}>{calendar}</Sheet> : createPortal(<>
             {/* z-50, not the menus' z-40: the field may be inside a dialog, and this is later in the body so it lands on top. */}
             <div className="fixed inset-0 z-50" onClick={close} />
             <div ref={panel} id={id} role="dialog" aria-label={label}
