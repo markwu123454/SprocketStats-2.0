@@ -127,7 +127,14 @@ export default function TasksPage() {
         open: live.filter(t => !t.assignee_id).length,
         all: live.length,
     }
-    const bucketsInUse = useMemo(() => new Set(tasks.map(t => t.bucket)), [tasks])
+    // Subteams with no tasks are left out, except Captains, which always shows.
+    const bucketOptions = useMemo(() => {
+        const inUse = new Set<string>(tasks.map(t => t.bucket))
+        return [
+            { value: "all", label: "All subteams" },
+            ...BUCKET_OPTIONS.filter(b => b.value === "captains" || inUse.has(b.value)),
+        ]
+    }, [tasks])
 
     const visible = useMemo(() => {
         const q = query.trim().toLowerCase()
@@ -192,7 +199,7 @@ export default function TasksPage() {
                 {!isMobile && (
                     <div className="w-44">
                         <Dropdown value={bucket} onChange={setBucket} label="Subteam" triggerClassName={`${CONTROL} w-full`}
-                            options={[{ value: "all", label: "All subteams" }, ...BUCKET_OPTIONS.filter(b => bucketsInUse.has(b.value))]} />
+                            options={bucketOptions} />
                     </div>
                 )}
 
@@ -214,7 +221,7 @@ export default function TasksPage() {
             {/* Phones: subteams as a chip row. */}
             {isMobile && (
                 <div className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-0.5" style={{ scrollbarWidth: "none" }}>
-                    {[{ value: "all", label: "All subteams" }, ...BUCKET_OPTIONS.filter(b => bucketsInUse.has(b.value))].map(b => {
+                    {bucketOptions.map(b => {
                         const active = bucket === b.value
                         return (
                             <button key={b.value} type="button" onClick={() => setBucket(b.value)} aria-pressed={active}
