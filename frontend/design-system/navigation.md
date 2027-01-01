@@ -51,7 +51,8 @@ These are not menus, so they don't become sheets:
 ## Tab bar and sidebar
 
 - The tab bar holds at most 5 destinations, Material 3's limit and today's maximum.
-- Each tab's target fills its cell, at least 48px high.
+- Each tab's target fills its cell, at least 48px high and wide. Cells are as wide as their label plus an
+  equal share of the spare width, so the gaps between labels match and none reaches the screen edge.
 - Active: accent color, heavier icon stroke and `aria-current="page"`. Inactive: `opacity-70`.
 - The tab bar is `h-16` plus the safe area, in place of today's `h-20`/`h-24`.
 - Sidebar rows add a tinted pill when active.

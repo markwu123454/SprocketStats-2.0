@@ -21,8 +21,9 @@ import { onNotificationNavigate, syncPushSubscription } from "@/lib/push"
 
 const NAV_TEXT_KEY = "nav-show-text"
 
-// One cell of the mobile bottom bar.
-const barItemClass = `flex-1 min-w-0 min-h-12 flex flex-col items-center justify-center gap-0.5 transition-opacity focus-visible:ring-inset ${focusRing}`
+// One cell of the mobile bottom bar. Cells share the spare width on top of their label's, so a
+// long label ("Leaderboards") gets a wider cell and never touches its neighbour or the screen edge.
+const barItemClass = `flex-auto min-w-12 min-h-12 flex flex-col items-center justify-center gap-0.5 transition-opacity focus-visible:ring-inset ${focusRing}`
 const barLabelClass = "font-medium text-[11px] text-center leading-tight"
 
 function getNavTextPref(): boolean {

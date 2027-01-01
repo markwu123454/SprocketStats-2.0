@@ -26,7 +26,8 @@ text renders immediately on slow networks.
   `text-sm` in accent, and `text-lg`. One style makes sheets and dialogs read as a family.
 - **Tab labels rise from 10px to 11px.** Material 3 uses 12px. At 11px "Control Panel" (about 74px) does
   not fit one line in a fifth of a 340px phone (68px), so labels have no tracking or cell padding and wrap to
-  two centred lines with tight leading rather than clip.
+  two centred lines with tight leading rather than clip. A single long word ("Leaderboards", 68px) can't wrap, so
+  cells are sized to their labels and share what's left, which fits all five at 320px.
 - **`display` and `h1` stay disjoint:** hero surfaces and interior screens respectively.
 
 ## Remaining debt
