@@ -3,6 +3,7 @@ import { WifiOff } from "lucide-react"
 import BoardScreen from "@/components/board/BoardScreen"
 import BoardSetup from "@/components/board/BoardSetup"
 import { useAppReady } from "@/contexts/appReadyContext"
+import { useIsMobile } from "@/lib/useIsMobile"
 import { fetchBoard, isBoardGone, type BoardInfo } from "@/lib/boardApi"
 import type { Facing } from "@/lib/useCodeCamera"
 import { typeTitle } from "@/lib/uiClasses"
@@ -36,16 +37,17 @@ function saveFacing(facing: Facing) {
  * The TV board's type grows with the screen: the root font size follows the
  * viewport, so every rem-based size on the page (Tailwind's type and spacing)
  * reads from across the shop on a 1080p TV and still fits a tablet.
- * Put back on leaving.
+ * Put back on leaving. Off on phones, which are read up close at the normal size.
  */
-function useScreenSizedType() {
+function useScreenSizedType(enabled: boolean) {
     useLayoutEffect(() => {
+        if (!enabled) return
         const root = document.documentElement
         const previous = root.style.fontSize
         // Sized for a 42–55" TV a few metres away: 10px on a 1280×800 tablet, 15px at 1920×1080.
         root.style.fontSize = "clamp(10px, min(0.8vw, 1.42vh), 20px)"
         return () => { root.style.fontSize = previous }
-    }, [])
+    }, [enabled])
 }
 
 /** Keeps the tablet's screen on (and so the TV's picture) while the board is up. */
@@ -81,7 +83,7 @@ export default function BoardPage() {
     const markReady = useAppReady()
     const [phase, setPhase] = useState<Phase>({ kind: "loading" })
     const [facing, setFacing] = useState<Facing>(loadFacing)
-    useScreenSizedType()
+    useScreenSizedType(!useIsMobile())
     useWakeLock()
 
     useEffect(() => {

@@ -56,7 +56,7 @@ export default function BoardCard({ task, todayMs, showBucket, mine, onOpen }: {
             <button
                 type="button"
                 onClick={onOpen}
-                className={`text-left rounded-lg border theme-border px-3 py-2 flex items-center gap-2 ${focusRing}`}
+                className={`text-left rounded-lg border theme-border px-3 py-2 min-h-11 md:min-h-0 flex items-center gap-2 ${focusRing}`}
                 style={{ background: "var(--theme-bg)", opacity: 0.75 }}
             >
                 <Check className="size-4 shrink-0 theme-text-contrast" aria-hidden="true"/>

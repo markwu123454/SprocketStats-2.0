@@ -15,6 +15,7 @@ import { BUCKET_OPTIONS } from "@/lib/taskBuckets"
 import type { Task, TaskNote, TaskStatus } from "@/lib/tasksApi"
 import { compareDone, compareTasks, isOverdue, startOfTodayMs, tint } from "@/lib/taskFormat"
 import { useAutoScroll } from "@/lib/useAutoScroll"
+import { useIsMobile } from "@/lib/useIsMobile"
 import type { Facing } from "@/lib/useCodeCamera"
 import { useServerClock } from "@/lib/useServerClock"
 import { focusRing, typeBadge, typeH1, typeTitle } from "@/lib/uiClasses"
@@ -88,6 +89,9 @@ function saveBucket(info: BoardInfo, bucket: string) {
  * changing it needs someone to sign in first, with their code or (for
  * self-service) their email. The camera is off unless a student taps
  * "Sign in with code" (BoardScanDialog), and goes off again once they're in.
+ *
+ * On a phone the four columns stack into one that scrolls, with each heading
+ * pinned while its tasks go by.
  */
 export default function BoardScreen({ info, facing, onFlip, onGone }: {
     info: BoardInfo
@@ -97,6 +101,7 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
     onGone: () => void
 }) {
     const clock = useServerClock()
+    const isMobile = useIsMobile()
     const [tasks, setTasks] = useState<Task[] | null>(null)
     const [stale, setStale] = useState(false)
     const [bucket, setBucket] = useState(() => loadBucket(info))
@@ -257,18 +262,18 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
     const openTask = openId ? tasks?.find(t => t.id === openId) ?? null : null
 
     return (
-        <div className="flex-1 min-h-0 flex flex-col gap-3 p-3 overflow-hidden theme-bg-page bg-cover bg-center">
+        <div className="flex-1 min-h-0 flex flex-col gap-3 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:p-3 overflow-hidden theme-bg-page bg-cover bg-center">
             <header className="shrink-0 flex gap-3">
-                <div className="flex-1 min-w-0 rounded-xl border theme-border theme-bg px-5 py-3 flex items-center gap-6">
+                <div className="flex-1 min-w-0 rounded-xl border theme-border theme-bg px-4 py-3 flex flex-col gap-3 md:px-5 md:flex-row md:items-center md:gap-6">
                     <div className="min-w-0 shrink-0">
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-between gap-1 md:justify-start">
                             <p className={`${typeBadge} theme-subtext-color`}>Task board · Set up by {info.authorized_by_name}</p>
                             <button
                                 type="button"
                                 onClick={() => void requestExit()}
-                                className={`${typeBadge} theme-subtext-color flex items-center gap-1 px-1.5 py-1 -my-1 rounded hover:opacity-80 ${focusRing}`}
+                                className={`${typeBadge} theme-subtext-color shrink-0 flex items-center gap-1 px-1.5 py-1 -my-1 min-h-11 md:min-h-0 rounded hover:opacity-80 ${focusRing}`}
                             >
-                                <span aria-hidden="true">·</span> <LogOut className="size-3" aria-hidden="true"/> Exit
+                                <span className="hidden md:inline" aria-hidden="true">·</span> <LogOut className="size-3" aria-hidden="true"/> Exit
                             </button>
                         </div>
                         <select
@@ -278,7 +283,7 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
                                 saveBucket(info, e.target.value)
                             }}
                             aria-label="Subteam shown"
-                            className={`${typeH1} theme-h1-color theme-bg -ml-1 pr-1 rounded-lg cursor-pointer ${focusRing}`}
+                            className={`${typeH1} theme-h1-color theme-bg -ml-1 pr-1 min-h-11 md:min-h-0 max-w-full rounded-lg cursor-pointer ${focusRing}`}
                         >
                             <option value="all">All subteams</option>
                             {BUCKET_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -297,14 +302,14 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
                 </div>
             )}
 
-            <main className="flex-1 min-h-0 grid grid-cols-4 gap-3">
+            <main className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overscroll-contain theme-scrollbar scroll-pt-14 md:grid md:grid-cols-4 md:overflow-visible">
                 {COLUMNS.map(col => (
                     <Column
                         key={col.status}
                         label={col.label}
                         tasks={groups[col.status]}
                         loading={tasks === null}
-                        autoScroll={!busy}
+                        autoScroll={!busy && !isMobile}
                         todayMs={todayMs}
                         showBucket={bucket === "all"}
                         actingId={acting?.user_id ?? null}
@@ -313,7 +318,7 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
                 ))}
             </main>
 
-            <footer className="shrink-0 rounded-xl border theme-border theme-bg px-5 py-3 flex items-center gap-4 min-h-16">
+            <footer className="shrink-0 rounded-xl border theme-border theme-bg px-4 py-3 flex flex-wrap items-center gap-x-2 gap-y-3 min-h-16 md:px-5 md:flex-nowrap md:gap-4">
                 {acting ? (
                     <>
                         <BoardAvatar name={acting.name} picture={acting.picture} size={2.25}/>
@@ -329,13 +334,13 @@ export default function BoardScreen({ info, facing, onFlip, onGone }: {
                     </>
                 ) : (
                     <>
-                        <p className="text-base theme-text flex-1 min-w-0">Sign in as a member to edit tasks.</p>
-                        <Button size="hero" onClick={() => setScanning(true)}>
-                            <ScanLine className="size-5" aria-hidden="true"/>
+                        <p className="text-sm md:text-base theme-text w-full md:w-auto md:flex-1 min-w-0">Sign in as a member to edit tasks.</p>
+                        <Button size="hero" className="flex-auto md:flex-none" onClick={() => setScanning(true)}>
+                            <ScanLine className="hidden md:block size-5" aria-hidden="true"/>
                             Sign in with code
                         </Button>
-                        <Button size="hero" variant="outlined" onClick={() => setIdentifying(true)}>
-                            <Mail className="size-5" aria-hidden="true"/>
+                        <Button size="hero" variant="outlined" className="flex-auto md:flex-none" onClick={() => setIdentifying(true)}>
+                            <Mail className="hidden md:block size-5" aria-hidden="true"/>
                             Enter your email
                         </Button>
                     </>
@@ -396,12 +401,12 @@ function Column({ label, tasks, loading, autoScroll, todayMs, showBucket, acting
     const listRef = useRef<HTMLDivElement>(null)
     useAutoScroll(listRef, autoScroll)
     return (
-        <section className="min-h-0 rounded-xl border theme-border theme-bg flex flex-col" aria-label={label}>
-            <div className="shrink-0 px-4 pt-3 pb-2 flex items-baseline justify-between gap-2">
+        <section className="shrink-0 md:min-h-0 rounded-xl border theme-border theme-bg flex flex-col" aria-label={label}>
+            <div className="sticky top-0 z-10 md:static shrink-0 rounded-t-xl theme-bg px-4 pt-3 pb-2 flex items-baseline justify-between gap-2">
                 <h2 className={`${typeTitle} theme-h1-color`}>{label}</h2>
                 <span className={`${typeTitle} theme-subtext-color tabular-nums`}>{loading ? "" : tasks.length}</span>
             </div>
-            <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto theme-scrollbar px-3 pb-3 flex flex-col gap-2.5">
+            <div ref={listRef} className="md:flex-1 md:min-h-0 md:overflow-y-auto theme-scrollbar px-3 pb-3 flex flex-col gap-2.5">
                 {loading
                     ? [0, 1, 2].map(i => <div key={i} className="h-24 shrink-0 rounded-xl animate-pulse" style={{ background: tint("--theme-border", 45) }}/>)
                     : tasks.length === 0
@@ -425,7 +430,7 @@ function Progress({ done, open, overdue }: { done: number; open: number; overdue
     const total = done + open
     const pct = total === 0 ? 0 : Math.round((done / total) * 100)
     return (
-        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="md:flex-1 min-w-0 flex flex-col gap-1.5">
             <div className="flex items-baseline justify-between gap-3 text-sm theme-subtext-color">
                 <span><span className={`${typeTitle} theme-h1-color tabular-nums`}>{done}</span> done this week</span>
                 <span className="flex items-baseline gap-4">
@@ -455,7 +460,7 @@ function Clock() {
         return () => window.clearInterval(id)
     }, [])
     return (
-        <div className="shrink-0 text-right">
+        <div className="hidden md:block shrink-0 text-right">
             <p className={`${typeH1} theme-h1-color tabular-nums`}>
                 {date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
             </p>
