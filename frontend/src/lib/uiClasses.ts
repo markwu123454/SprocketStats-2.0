@@ -45,6 +45,14 @@ export function buttonClass({variant = "filled", size = "default", className = "
     return `${buttonBase} ${buttonVariant[variant]} ${shape} ${className}`.trim()
 }
 
+/**
+ * A small button inside a dense card or row (buttons.md "Compact"): 32px to look at, 44px to
+ * tap, because the invisible `before` box takes the extra 6px above and below. Add the colours.
+ */
+export const compactButtonClass =
+    "relative inline-flex items-center justify-center gap-1 h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer " +
+    "before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] " + focusRing
+
 /** Text input / textarea / select-like field (forms.md). Add `w-full` where the parent doesn't stretch it. */
 export const inputClass =
     "rounded-lg border theme-outline theme-bg theme-text px-3 py-2.5 text-base md:text-sm min-h-11 " +

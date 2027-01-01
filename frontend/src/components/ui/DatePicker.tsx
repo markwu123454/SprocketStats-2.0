@@ -14,6 +14,8 @@ interface DatePickerProps {
     min?: string
     markedDates?: ReadonlySet<string>
     disabled?: boolean
+    /** An optional date: shows "Clear date" in the calendar once one is picked. */
+    clearable?: boolean
 }
 
 function parseDate(value: string) {
@@ -28,7 +30,7 @@ function dateKey(date: Date) {
 const dateLabel = (date: Date) => date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", year: "numeric" })
 
 /** Shared Sprocket calendar: anchored on desktop, a drag sheet on mobile. */
-export default function DatePicker({ value, onChange, label, prefix, min, markedDates, disabled }: DatePickerProps) {
+export default function DatePicker({ value, onChange, label, prefix, min, markedDates, disabled, clearable }: DatePickerProps) {
     const [open, setOpen] = useState(false)
     const [month, setMonth] = useState(() => parseDate(value || dateKey(new Date())))
     const [position, setPosition] = useState({ top: 0, left: 0 })
@@ -88,6 +90,11 @@ export default function DatePicker({ value, onChange, label, prefix, min, marked
                 </button>
             })}
         </div>
+        {clearable && value && (
+            <div className="flex justify-end mt-2">
+                <Button variant="text" onClick={() => { onChange(""); close() }}>Clear date</Button>
+            </div>
+        )}
     </>
 
     return <>
@@ -101,11 +108,14 @@ export default function DatePicker({ value, onChange, label, prefix, min, marked
             <ChevronDown size={14} className="theme-subtext-color shrink-0 ml-auto" aria-hidden="true" />
         </button>
         {open && (mobile ? <Sheet title={label} kind="menu" onClose={close}>{calendar}</Sheet> : createPortal(<>
-            <div className="fixed inset-0 z-40" onClick={close} />
+            {/* z-50, not the menus' z-40: the field may be inside a dialog, and this is later in the body so it lands on top. */}
+            <div className="fixed inset-0 z-50" onClick={close} />
             <div ref={panel} id={id} role="dialog" aria-label={label}
-                className="fixed z-40 w-96 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-auto rounded-xl border p-3 shadow-lg theme-bg theme-border"
+                className="fixed z-50 w-96 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-auto rounded-xl border p-3 shadow-lg theme-bg theme-border"
                 style={position} onKeyDown={event => {
-                    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close() }
+                    // The calendar handles its own keys; an enclosing dialog's focus trap must not see them.
+                    event.stopPropagation()
+                    if (event.key === "Escape") { event.preventDefault(); close() }
                     if (event.key === "Tab") {
                         const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
                         const first = buttons[0], last = buttons[buttons.length - 1]

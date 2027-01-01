@@ -25,7 +25,7 @@ The target is WCAG 2.2 AA in all three seasons, on web and mobile.
 
 | Widget | Must have |
 |---|---|
-| `Dropdown` | `listbox`/`option`, `aria-expanded`, `aria-selected`, arrow keys |
+| `Dropdown` | `label`, which names the trigger with its value ("Subteam: CAD"); `listbox`/`option`, `aria-expanded`, `aria-selected`, arrow keys |
 | Sheet | `dialog`, `aria-modal`, focus trap, focus return, Esc; handle is a labelled button |
 | Toggle | `<button role="switch" aria-checked>`, label |
 | `Checkbox` | Native input, `mixed` state, 44px hit area |

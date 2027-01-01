@@ -57,7 +57,7 @@ literal colours allowed in components:
 | FRC alliance red `#ef4444` and blue `#3b82f6` | `CompPage.tsx`, `EventHubPage.tsx` | Red and blue alliances are the competition's own identity; the season palettes must not recolour them. |
 | Match and Nexus status (`#22c55e` good, `#f59e0b` warn, `#3b82f6` info) | `CompPage.tsx` | Mirror the status words of an external feed; no role means "good" or "warn". |
 | Push delivery status (`#16a34a`, `#d97706`) | `PushNotificationsPage.tsx` | Delivered / partial are data states with no matching role. |
-| Task priority `med` / `low`, avatar swatches and quick-filter dots | `taskFormat.ts`, `TasksPageDesktop.tsx` | Categorical colours that tell tasks and people apart; they must stay stable across seasons. `high` and `critical` use `--theme-danger`. |
+| Task priority `med` / `low`, and avatar swatches | `taskFormat.ts` | Categorical colours that tell tasks and people apart; they must stay stable across seasons. `high` and `critical` use `--theme-danger`. |
 | Google brand button (white fill, `#1f1f1f` ink, four-colour G) | `LoginShared.tsx` | Google's sign-in branding rules require it. |
 
 Rules: never use a data-identity colour for chrome, text, or a state that a role can express;

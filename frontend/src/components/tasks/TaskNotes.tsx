@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from "react"
+import { X } from "lucide-react"
 import Avatar from "@/components/Avatar"
 import Button from "@/components/ui/Button"
 import EmptyState from "@/components/ui/EmptyState"
@@ -7,8 +8,10 @@ import Skeleton from "@/components/ui/Skeleton"
 import TaskAvatar from "@/components/tasks/TaskAvatar"
 import { addNote, deleteNote, fetchNotes, type TaskNote } from "@/lib/tasksApi"
 import { failMessage, formatRelativeTime, initialOf } from "@/lib/taskFormat"
-import { focusRing, inputClass, typeH2 } from "@/lib/uiClasses"
+import { inputClass, typeH2 } from "@/lib/uiClasses"
 
+// The shortcut is only shown to people with a keyboard, by the name their keyboard gives it.
+const POST_SHORTCUT = typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘↵" : "Ctrl+Enter"
 const detailLabelClass = `${typeH2} theme-subtext-color`
 
 export interface NotesThreadProps {
@@ -28,17 +31,20 @@ export interface NotesThreadProps {
 /** A task's notes -- fetched when the details open (only one task is open at a time). */
 export default function NotesThread({ taskId, currentUserId, currentUserGivenName, currentUserPicture, canAssign, readOnly, unreadCount, draft, onDraftChange, onNoteCountChange }: NotesThreadProps) {
     const [notes, setNotes] = useState<TaskNote[] | null>(null)
+    const [loadError, setLoadError] = useState<string | null>(null)
+    const [attempt, setAttempt] = useState(0)
     const [error, setError] = useState<string | null>(null)
     const [posting, setPosting] = useState(false)
 
     useEffect(() => {
         let cancelled = false
         setNotes(null)
+        setLoadError(null)
         fetchNotes(taskId)
             .then(data => { if (!cancelled) setNotes(data) })
-            .catch(err => { if (!cancelled) setError(failMessage(err, "Couldn't load the notes.")) })
+            .catch(err => { if (!cancelled) setLoadError(failMessage(err, "Couldn't load the notes.")) })
         return () => { cancelled = true }
-    }, [taskId])
+    }, [taskId, attempt])
 
     async function handlePost() {
         const body = draft.trim()
@@ -79,17 +85,15 @@ export default function NotesThread({ taskId, currentUserId, currentUserGivenNam
     const firstUnreadIndex = count - unreadCount
 
     return (
-        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="min-w-0 flex flex-col gap-3">
+            <div className="flex items-center gap-2">
                 <span className={detailLabelClass}>Notes</span>
-                <span className="text-xs theme-subtext-color opacity-70">
-                    {count > 0 ? (unreadCount > 0 ? `${count} · ${unreadCount} new` : String(count)) : ""}
-                </span>
+                {count > 0 && <span className="text-xs theme-subtext-color">{unreadCount > 0 ? `${count} · ${unreadCount} new` : count}</span>}
             </div>
 
-            {error && <Notice onDismiss={() => setError(null)}>{error}</Notice>}
-
-            {notes === null ? (
+            {loadError ? (
+                <Notice>{loadError} <Button variant="text" onClick={() => setAttempt(n => n + 1)}>Try again</Button></Notice>
+            ) : notes === null ? (
                 <div role="status" aria-label="Loading notes" className="flex flex-col gap-2">
                     <Skeleton className="h-10 w-full" />
                     <Skeleton className="h-10 w-full" />
@@ -97,35 +101,27 @@ export default function NotesThread({ taskId, currentUserId, currentUserGivenNam
             ) : notes.length === 0 ? (
                 <EmptyState>No notes yet.</EmptyState>
             ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <div className="flex flex-col">
                     {notes.map((note, i) => {
                         const isUnread = i >= firstUnreadIndex
                         const mine = note.author_id === currentUserId
                         const canDelete = !readOnly && (mine || canAssign)
                         return (
-                            <div key={note.id} style={{ display: "flex", gap: 10, padding: "9px 8px 9px 0", borderTop: i === 0 ? "none" : "1px solid var(--ag-grid-row-border)" }}>
+                            <div key={note.id} className={`flex gap-2 py-2 ${i === 0 ? "" : "border-t theme-border"}`}>
                                 <TaskAvatar name={note.author_name} picture={note.author_picture} />
-                                <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 3 }}>
-                                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 7px" }}>
-                                        <span className="text-xs font-bold theme-h1-color">{note.author_name ?? "Someone"}</span>
+                                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                        <span className="text-xs font-semibold theme-h1-color">{note.author_name ?? "Someone"}</span>
                                         <span className="text-xs theme-subtext-color">{formatRelativeTime(note.created_at)}</span>
-                                        {isUnread && <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--theme-text-contrast)" }} />}
+                                        {isUnread && <span className="sr-only">New</span>}
+                                        {isUnread && <span aria-hidden="true" className="size-1.5 rounded-full" style={{ background: "var(--theme-text-contrast)" }} />}
                                     </div>
-                                    <span className="text-sm theme-text" style={{ lineHeight: 1.5, overflowWrap: "anywhere" }}>{note.body}</span>
+                                    <span className="text-sm leading-normal theme-text wrap-anywhere">{note.body}</span>
                                 </div>
                                 {canDelete && (
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDelete(note)}
-                                        aria-label="Delete note"
-                                        className={`hover:bg-[color-mix(in_oklch,var(--theme-danger)_12%,transparent)] hover:text-(--theme-danger) text-xs rounded-lg ${focusRing}`}
-                                        style={{
-                                            font: "inherit", border: "none", background: "transparent", padding: 0,
-                                            width: 28, height: 28, flex: "none", display: "grid", placeItems: "center", cursor: "pointer", color: "var(--theme-subtext-color)",
-                                        }}
-                                    >
-                                        ✕
-                                    </button>
+                                    <Button variant="icon" aria-label="Delete note" className="shrink-0 -my-2 -mr-3 hover:text-(--theme-danger)" onClick={() => void handleDelete(note)}>
+                                        <X size={16} aria-hidden="true" />
+                                    </Button>
                                 )}
                             </div>
                         )
@@ -133,33 +129,38 @@ export default function NotesThread({ taskId, currentUserId, currentUserGivenNam
                 </div>
             )}
 
-            {!readOnly && <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                <Avatar
-                    name={currentUserGivenName}
-                    picture={currentUserPicture}
-                    size={24}
-                    monogram={initialOf(currentUserGivenName)}
-                    monogramStyle={{ background: "var(--theme-text-contrast)", color: "var(--theme-bg)", fontSize: 12, fontWeight: 700 }}
-                />
-                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-                    <textarea
-                        value={draft}
-                        onChange={e => onDraftChange(e.target.value)}
-                        onKeyDown={onKeyDown}
-                        placeholder="Add a note… ⌘↵ to post"
-                        rows={2}
-                        maxLength={2000}
-                        aria-label="Add a note"
-                        className={`${inputClass} w-full resize-y`}
+            {/* Beside the composer, where the button just pressed is, not at the top of a long thread. */}
+            {error && <Notice onDismiss={() => setError(null)}>{error}</Notice>}
+
+            {!readOnly && (
+                <div className="flex items-start gap-2">
+                    <Avatar
+                        name={currentUserGivenName}
+                        picture={currentUserPicture}
+                        size={24}
+                        monogram={initialOf(currentUserGivenName)}
+                        monogramStyle={{ background: "var(--theme-text-contrast)", color: "var(--theme-bg)", fontSize: 12, fontWeight: 700 }}
                     />
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10 }}>
-                        <span className="text-xs theme-subtext-color">{canPost ? "⌘↵ to post" : ""}</span>
-                        <Button onClick={() => void handlePost()} disabled={!canPost}>
-                            {posting ? "Posting…" : "Post note"}
-                        </Button>
+                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                        <textarea
+                            value={draft}
+                            onChange={e => onDraftChange(e.target.value)}
+                            onKeyDown={onKeyDown}
+                            placeholder="Add a note"
+                            rows={2}
+                            maxLength={2000}
+                            aria-label="Add a note"
+                            className={`${inputClass} w-full resize-y`}
+                        />
+                        <div className="flex items-center justify-end gap-3">
+                            {canPost && <span className="hidden pointer-fine:inline text-xs theme-subtext-color">{POST_SHORTCUT} to post</span>}
+                            <Button variant="outlined" onClick={() => void handlePost()} disabled={!canPost}>
+                                {posting ? "Posting…" : "Post note"}
+                            </Button>
+                        </div>
                     </div>
                 </div>
-            </div>}
+            )}
         </div>
     )
 }

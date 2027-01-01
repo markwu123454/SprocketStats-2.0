@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button"
 import Checkbox from "@/components/ui/Checkbox"
 import Dropdown from "@/components/ui/Dropdown"
 import EmptyState from "@/components/ui/EmptyState"
+import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
 import Skeleton from "@/components/ui/Skeleton"
@@ -18,7 +19,7 @@ import { STATUS_LABEL, type Task, type TaskStatus } from "@/lib/tasksApi"
 import { TASK_SORT_OPTIONS, compareDone, compareTasks, isOverdue, type TaskSort, type TasksPageState } from "@/lib/taskFormat"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { useTaskBoard } from "@/lib/useTaskBoard"
-import { focusRing } from "@/lib/uiClasses"
+import { focusRing, typeTitle } from "@/lib/uiClasses"
 
 type View = "mine" | "open" | "all"
 const VIEWS: { key: View; label: string }[] = [
@@ -36,6 +37,8 @@ const SIDE_PANEL_WIDTH = 420
 // Columns need about 220px each (three, plus the folded Done); below that the
 // groups stack, with their cards in a grid.
 const COLUMNS_MIN = 860
+// One status: a card holding its heading and its tasks, so nothing sits bare on the artwork.
+const GROUP = "rounded-xl border theme-border theme-bg p-3 flex flex-col gap-2 min-w-0"
 // The sidebar and page gutters around the board.
 const CHROME = 244
 
@@ -84,6 +87,8 @@ export default function TasksPage() {
     const writable = !board.readOnly && !board.offline
 
     function open(task: Task | null) {
+        // An error belongs to the details it came from; don't carry it to the next task or the page.
+        setActionError(null)
         setOpenId(task?.id ?? null)
         if (task) board.markNotesRead(task)
         else board.cancelMarkNotesRead()
@@ -175,6 +180,20 @@ export default function TasksPage() {
         <TaskDetail task={openTask} board={board} user={user} people={people} onEdit={() => setEditing(openTask)} />
     )
 
+    const detailError = actionError && <Notice className="flex-1 min-w-0" onDismiss={() => setActionError(null)}>{actionError}</Notice>
+
+    // Every empty board says what to do next: clear what's hiding tasks, look wider, or add one.
+    const filtering = bucket !== "all" || query.trim() !== "" || person !== "" || overdueOnly
+    const clearFilters = () => { setBucket("all"); setQuery(""); setPerson(""); setOverdueOnly(false) }
+    const empty = filtering ? (
+        <EmptyState variant="screen" title="No tasks match" action={<Button variant="outlined" onClick={clearFilters}>Clear filters</Button>} />
+    ) : tasks.length === 0 ? (
+        <EmptyState variant="screen" title="No tasks yet" action={writable && <Button variant="outlined" onClick={() => setCreating(true)}>New task</Button>} />
+    ) : (
+        <EmptyState variant="screen" title={view === "mine" ? "Nothing on your plate" : "Nothing unclaimed"}
+            action={<Button variant="outlined" onClick={() => pickView("all")}>Show all tasks</Button>} />
+    )
+
     return (
         <div className="px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
             {/* ── Controls ─────────────────────────────────────────── */}
@@ -184,7 +203,7 @@ export default function TasksPage() {
                         const active = view === v.key
                         return (
                             <button key={v.key} type="button" role="radio" aria-checked={active} onClick={() => pickView(v.key)}
-                                className={`flex-1 md:flex-none min-h-9 px-4 rounded-lg text-sm font-semibold whitespace-nowrap ${focusRing}`}
+                                className={`flex-1 md:flex-none min-h-11 md:min-h-9 relative before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] px-4 rounded-lg text-sm font-semibold whitespace-nowrap ${focusRing}`}
                                 style={{
                                     background: active ? "var(--theme-bg)" : "transparent",
                                     color: active ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)",
@@ -209,8 +228,8 @@ export default function TasksPage() {
                         className="flex-1 min-w-0 bg-transparent outline-none text-base md:text-sm placeholder:text-[var(--theme-subtext-color)]" />
                 </label>
 
-                <button type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen}
-                    className={`${CONTROL} flex items-center gap-2 shrink-0 ${focusRing}`}
+                <button type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
+                    className={`${CONTROL} min-w-11 flex items-center justify-center gap-2 shrink-0 ${focusRing}`}
                     style={activeFilters > 0 ? { borderColor: "var(--theme-text-contrast)", color: "var(--theme-text-contrast)" } : undefined}>
                     <SlidersHorizontal size={16} aria-hidden="true" />
                     <span className="hidden sm:inline">Filter</span>
@@ -225,11 +244,11 @@ export default function TasksPage() {
                         const active = bucket === b.value
                         return (
                             <button key={b.value} type="button" onClick={() => setBucket(b.value)} aria-pressed={active}
-                                className={`shrink-0 min-h-9 px-3.5 rounded-full border text-sm whitespace-nowrap ${focusRing}`}
+                                className={`shrink-0 min-h-11 px-4 rounded-full border text-sm whitespace-nowrap ${focusRing}`}
                                 style={{
                                     borderColor: active ? "var(--theme-text-contrast)" : "var(--theme-border)",
                                     color: active ? "var(--theme-text-contrast)" : "var(--theme-text)",
-                                    background: active ? "var(--ag-grid-selected-bg)" : "transparent",
+                                    background: active ? "color-mix(in oklch, var(--theme-text-contrast) 16%, var(--theme-bg))" : "var(--theme-bg)",
                                     fontWeight: active ? 600 : 400,
                                 }}>
                                 {b.label}
@@ -258,18 +277,20 @@ export default function TasksPage() {
                 </div>
             )}
 
-            {loadError && <Notice>{loadError}</Notice>}
-            {actionError && <Notice onDismiss={() => setActionError(null)}>{actionError}</Notice>}
+            {loadError && <Notice>{loadError} <Button variant="text" onClick={() => void board.retryLoad()}>Try again</Button></Notice>}
+            {/* From a card's own button. Sticky, so it's seen however far down the board that card is.
+                With details open the error shows there instead, since they cover this one on a phone. */}
+            {actionError && !openTask && (
+                <div className="sticky top-2 z-10"><Notice onDismiss={() => setActionError(null)}>{actionError}</Notice></div>
+            )}
 
             {/* ── Board ────────────────────────────────────────────── */}
             {loading ? (
                 <div role="status" aria-label="Loading tasks" className="grid gap-3 md:grid-cols-3">
                     {[0, 1, 2].map(i => <div key={i} className="flex flex-col gap-3"><Skeleton className="h-5 w-24" /><Skeleton className="h-24 w-full rounded-xl" /><Skeleton className="h-24 w-full rounded-xl" /></div>)}
                 </div>
-            ) : nothingShown ? (
-                <div className="rounded-xl border border-dashed theme-border theme-bg">
-                    <EmptyState variant="screen" title={view === "mine" && !query && !activeFilters ? "Nothing on your plate" : "No tasks match"}/>
-                </div>
+            ) : loadError && tasks.length === 0 ? null : nothingShown ? (
+                <div className="rounded-xl border theme-border theme-bg">{empty}</div>
             ) : (
                 <div className="flex items-start gap-5">
                     <div className={asColumns ? "flex-1 min-w-0 grid gap-4 items-start" : "flex-1 min-w-0 flex flex-col gap-5"}
@@ -277,11 +298,9 @@ export default function TasksPage() {
                         {(asColumns ? COLUMN_ORDER : STACKED_ORDER).map(status => status === "done" ? (
                             <DoneColumn key="done" tasks={columns.done} open={doneOpen} onToggle={() => setDoneOpen(v => !v)} narrow={asColumns && !doneOpen} stacked={!asColumns} card={card} />
                         ) : (
-                            <section key={status} aria-label={STATUS_LABEL[status]} className="flex flex-col gap-2 min-w-0">
+                            <section key={status} aria-label={STATUS_LABEL[status]} className={GROUP}>
                                 <ColumnHeader label={STATUS_LABEL[status]} count={columns[status].length} />
-                                {columns[status].length === 0
-                                    ? <p className="text-xs theme-subtext-color px-1 py-3 rounded-xl border border-dashed theme-border text-center">None</p>
-                                    : <Cards stacked={!asColumns}>{columns[status].map(card)}</Cards>}
+                                {columns[status].length > 0 && <Cards stacked={!asColumns}>{columns[status].map(card)}</Cards>}
                             </section>
                         ))}
                     </div>
@@ -291,10 +310,11 @@ export default function TasksPage() {
                         <aside aria-label="Task details" className="w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col"
                             style={{ maxHeight: "calc(var(--app-vh, 100dvh) - 7rem)" }}>
                             <div className="flex items-start gap-2 px-5 pt-4 pb-3 border-b theme-border">
-                                <h2 className="flex-1 min-w-0 text-lg font-bold leading-snug theme-h1-color break-words">{openTask.title}</h2>
+                                <h2 className={`flex-1 min-w-0 leading-snug theme-h1-color break-words ${typeTitle}`}>{openTask.title}</h2>
                                 <Button variant="icon" aria-label="Close task details" onClick={() => open(null)}><X size={18} /></Button>
                             </div>
                             <div className="flex-1 min-h-0 overflow-y-auto theme-scrollbar px-5 py-4">{detail}</div>
+                            {detailError && <FormFooter className="rounded-b-xl">{detailError}</FormFooter>}
                         </aside>
                     )}
                 </div>
@@ -302,7 +322,11 @@ export default function TasksPage() {
 
             {/* Narrower screens: details over the board. */}
             {!wide && openTask && (
-                <Sheet title={openTask.title} onClose={() => open(null)}>{detail}</Sheet>
+                <Sheet title="Task" onClose={() => open(null)} footer={detailError && <FormFooter safeArea>{detailError}</FormFooter>}>
+                    {/* In the content, like /board: the sheet's own title is one line, and would cut this off. */}
+                    <h3 className={`mb-4 leading-snug theme-h1-color break-words ${typeTitle}`}>{openTask.title}</h3>
+                    {detail}
+                </Sheet>
             )}
 
             {/* Hidden while the side panel is open, where it would sit over the panel's buttons. */}
@@ -339,26 +363,24 @@ function DoneColumn({ tasks, open, onToggle, narrow, stacked, card }: {
 }) {
     const Chevron = open ? ChevronDown : ChevronRight
     return (
-        <section aria-label="Done" className="flex flex-col gap-2 min-w-0">
+        <section aria-label="Done" className={GROUP}>
             {narrow ? (
                 <>
                     <ColumnHeader label="Done" count={tasks.length} />
                     <button type="button" onClick={onToggle} aria-expanded={false}
-                        className={`rounded-xl border border-dashed theme-border py-4 text-sm font-semibold theme-text-contrast hover:bg-(--ag-grid-hover-bg) ${focusRing}`}>
+                        className={`min-h-11 rounded-lg border theme-outline text-sm font-semibold theme-text-contrast hover:bg-(--ag-grid-hover-bg) ${focusRing}`}>
                         Show
                     </button>
                 </>
             ) : (
                 <>
                     <button type="button" onClick={onToggle} aria-expanded={open}
-                        className={`flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-widest theme-subtext-color hover:text-(--theme-h1-color) ${focusRing}`}>
+                        className={`flex items-center gap-2 min-h-11 -my-2 px-1 rounded-lg text-xs font-semibold uppercase tracking-widest theme-subtext-color hover:text-(--theme-h1-color) ${focusRing}`}>
                         <Chevron size={14} aria-hidden="true" />
                         <span>Done</span>
                         <span className="ml-auto tracking-normal">{tasks.length}</span>
                     </button>
-                    {open && (tasks.length === 0
-                        ? <p className="text-xs theme-subtext-color px-1 py-3 rounded-xl border border-dashed theme-border text-center">None</p>
-                        : <Cards stacked={stacked}>{tasks.map(card)}</Cards>)}
+                    {open && tasks.length > 0 && <Cards stacked={stacked}>{tasks.map(card)}</Cards>}
                 </>
             )}
         </section>

@@ -15,9 +15,8 @@
 
 **Every mobile menu is a drag sheet.** See [modals](modals.md) for the sheet's spec.
 
-Today the app has four patterns: a centered bubble in `Dropdown.tsx:272`, an anchored popover
-in `AppShell.tsx:206`, a sheet with a handle that does not drag in `TasksPageMobile.tsx:948`,
-and sheets with no handle in `MembersPage.tsx:816` and `EventEditSheet.tsx:32`.
+This replaced four patterns: a centered bubble, an anchored popover, a sheet whose handle did
+not drag, and sheets with no handle.
 
 ### Why drag rather than bubble
 

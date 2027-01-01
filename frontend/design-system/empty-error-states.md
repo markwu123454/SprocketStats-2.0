@@ -9,7 +9,8 @@ what happened and what the user can do. Layout is the same on web and mobile unl
 |---|---|---|
 | Nothing yet | Muted line, plus an action if the user can create | "No tasks linked to this event yet." + **Add task** |
 | Inside a card or list | One `body` muted line, `py-2` | "No hours logged yet." |
-| No results | "No matches", with a clear-filters action where filters apply | Dropdown search, task filters |
+| No results | "No matches", with a clear-filters action where filters apply | Dropdown search, "No tasks match" + **Clear filters** |
+| Empty view of a list that has items | Title, and a button to the wider view | "Nothing unclaimed" + **Show all tasks** |
 | Whole screen | Centered icon, title, one sentence, one action | First use of a page |
 | No permission | Say who can grant it | "Ask a captain or mentor to approve you." |
 
@@ -18,6 +19,7 @@ what happened and what the user can do. Layout is the same on web and mobile unl
 | Type | Pattern | Placement |
 |---|---|---|
 | Field | `caption` in `--theme-danger` with an icon | Below the field |
+| Action failed in open details | Danger notice pinned to the bottom of the sheet or panel. See [modals](modals.md#errors-inside-a-sheet-or-dialog) | Task details |
 | Form save failed | Danger notice, input kept | Directly above FormFooter |
 | Section failed to load | Danger notice with **Try again** | In place of the section |
 | Page failed to load | Whole-screen pattern with **Try again** | Page body |
@@ -61,7 +63,7 @@ Danger notice: `rounded-lg border`, `--theme-danger` text and border,
 
 ## Remaining debt
 
-- Retry buttons: only `PushNotificationsPage.tsx` has one. `EventTasksPage.tsx` ("Refresh to try again"), `AttendancePage.tsx`, `ScoutingPage.tsx`, `MembersPage.tsx` and the Tasks pages show a notice with no retry. A retry is a new action, so it needs its own change.
-- Snackbar: there is no shared one. Success and failure of background actions still appear inline. `UpdatePrompt.tsx` (z-110) is the position reference.
+- Retry buttons: `PushNotificationsPage.tsx`, `TasksPage.tsx` and a task's notes have one. `EventTasksPage.tsx` ("Refresh to try again"), `AttendancePage.tsx`, `ScoutingPage.tsx` and `MembersPage.tsx` show a notice with no retry. A retry is a new action, so it needs its own change.
+- Snackbar: there is no shared one. Success and failure of background actions still appear inline (on Tasks, a sticky notice at the top of the board). `UpdatePrompt.tsx` (z-110) is the position reference.
 - Raw `err.message` where the thrown error carries no `.status`, so `failMessage` (`taskFormat.ts`) cannot tell a server detail from a network failure. The server's `detail` is shown correctly, but a network failure shows the browser's text ("Failed to fetch"): `OnboardingPageRouter.tsx` (profile save), `NotificationDetailPage.tsx` (save notice), `PushNotificationsPage.tsx` (send), `SettingPage.tsx` (three saves). Fix by attaching `.status` in those fetch paths, as `tasksApi.ts` and `eventApi.ts` do.
 - Internal `new Error("Couldn't ...")` messages in `AttendancePage.tsx` and `ScoutingPage.tsx` are swallowed by their `catch` blocks and never shown.
