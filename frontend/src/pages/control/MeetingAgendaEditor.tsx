@@ -59,16 +59,15 @@ function AgendaForm({ meeting, onSaved, onSaving }: { meeting: Meeting, onSaved:
     </form>
 }
 
-export default function MeetingAgendaEditor({ revision }: { revision: number }) {
+export default function MeetingAgendaEditor({ revision, initialMeetingId }: { revision: number; initialMeetingId?: string }) {
     const { meetings, setMeetings, loading, error, retry } = useMeetings(revision)
-    const [selectedId, setSelectedId] = useState("")
+    const [selectedId, setSelectedId] = useState(initialMeetingId ?? "")
     const [saving, setSaving] = useState(false)
     const selected = meetings.find(meeting => meeting.id === selectedId)
         ?? meetings.find(meeting => Date.parse(meeting.end_time) > Date.now()) ?? meetings[0]
 
     return <section className={`${cardClass} theme-bg`}>
         <h2 className={`${typeH2} theme-subtext-color`}>Meeting agenda</h2>
-        <p className="text-sm theme-subtext-color">Choose a meeting and share the plan with the team.</p>
         {loading && meetings.length === 0 ? <Skeleton className="h-48 w-full" />
             : error ? <Notice>Couldn't load meetings. <Button variant="text" onClick={retry}>Try again</Button></Notice>
             : !selected ? <EmptyState>No meetings scheduled yet. Add a meeting above or ask a captain or mentor to schedule one.</EmptyState>

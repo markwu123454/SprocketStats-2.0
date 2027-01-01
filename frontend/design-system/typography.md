@@ -26,10 +26,11 @@ text renders immediately on slow networks.
   `text-sm` in accent, and `text-lg`. One style makes sheets and dialogs read as a family.
 - **Tab labels rise from 10px to 11px.** Material 3 uses 12px. At 11px "Control Panel" (about 74px) does
   not fit one line in a fifth of a 340px phone (68px), so labels have no tracking or cell padding and wrap to
-  two centred lines with tight leading rather than clip.
+  two centred lines with tight leading rather than clip. A single long word ("Leaderboards", 68px) can't wrap, so
+  cells are sized to their labels and share what's left, which fits all five at 320px.
 - **`display` and `h1` stay disjoint:** hero surfaces and interior screens respectively.
 
 ## Remaining debt
 
-- Inline `fontSize` / `fontWeight` that the named scale cannot express: `HelpTip.tsx` (10px glyph), `taskFormat.ts` `CRITICAL_BADGE_STYLE` (11px, weight 800), `Avatar.tsx` (size-relative initials), `agGridTheme.ts` (13px grid text). Calendar day cells in `AttendancePage.tsx` and `MeetingHoursEditor.tsx`, and the status menu in `TasksPageDesktop.tsx`, set weight inline (the menu also sets `font: inherit`, which would override a class).
+- Inline `fontSize` / `fontWeight` that the named scale cannot express: `taskFormat.ts` `CRITICAL_BADGE_STYLE` (11px, weight 800), `Avatar.tsx` (size-relative initials), `agGridTheme.ts` (13px grid text). Calendar day cells in `AttendancePage.tsx` and `MeetingHoursEditor.tsx`, and the status menu in `TasksPageDesktop.tsx`, set weight inline (the menu also sets `font: inherit`, which would override a class).
 - `LegalPageLayout.tsx` uses a marketing scale (`text-4xl`/`6xl`) on purpose, like the auth hero.

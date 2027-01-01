@@ -23,8 +23,8 @@ const buttonVariant: Record<ButtonVariant, string> = {
     danger: "bg-transparent theme-danger",
     dangerOutlined: "bg-transparent border theme-border-danger theme-danger",
     icon: "bg-transparent theme-subtext-color",
-    // Mobile only, bottom-right, above the 64px tab bar plus the safe area.
-    fab: "fixed right-4 z-30 md:hidden shadow-lg theme-accent-fill bottom-[calc(5rem+env(safe-area-inset-bottom))]",
+    // Bottom-right on every screen: above the 64px tab bar plus the safe area on phones, in the corner on web.
+    fab: "fixed right-4 z-30 shadow-lg theme-accent-fill bottom-[calc(5rem+env(safe-area-inset-bottom))] md:right-8 md:bottom-8",
 }
 
 const buttonSize: Record<ButtonSize, string> = {
@@ -67,5 +67,5 @@ export const cardClass = "rounded-xl border theme-border p-5 flex flex-col gap-3
 export const menuRowClass =
     "flex items-center justify-between gap-3 w-full px-3 min-h-12 md:min-h-10 text-sm text-left rounded-lg " + focusRing
 
-/** Inline style for the current row in navigation (sidebar, More sheet): the button colour at 18%. */
+/** Inline style for the current row in navigation (the sidebar): the button colour at 18%. */
 export const navActiveTint = {background: "color-mix(in oklch, var(--theme-button-bg) 18%, transparent)"} as const

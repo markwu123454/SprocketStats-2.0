@@ -1,7 +1,7 @@
 // Single source of truth for primary navigation. The desktop sidebar lists every
 // tab; the mobile bottom bar (5 destinations at most, navigation.md) shows only
-// those marked `mobile` plus More, which opens a sheet holding the rest
-// (components/MoreSheet.tsx).
+// those marked `mobile`, and on phones the Dashboard lists every page
+// (components/DashboardPageList.tsx).
 
 import {
     CalendarCheck, ClipboardList, LayoutDashboard, ListChecks, Milestone,
@@ -13,7 +13,7 @@ export interface NavTab {
     to: string
     label: string
     icon: LucideIcon
-    /** Shown in the mobile bottom bar. Tabs without it live in the More sheet there. */
+    /** Shown in the mobile bottom bar. Tabs without it are reached through the Dashboard's list there. */
     mobile?: boolean
     /** Optional gate; a tab with no predicate is always shown. */
     visible?: (perms: PermPolicy | null | undefined) => boolean
@@ -24,24 +24,24 @@ export const CORE_TABS: NavTab[] = [
     { to: "/meetings",     label: "Meetings",     icon: CalendarCheck,   mobile: true },
     { to: "/events",       label: "Events",       icon: Milestone,       mobile: true },
     { to: "/tasks",        label: "Tasks",        icon: ListChecks,      mobile: true, visible: p => can(p, "tasks.view") },
-    { to: "/leaderboards", label: "Leaderboards", icon: Trophy,          visible: p => can(p, "leaderboards.view") },
+    { to: "/leaderboards", label: "Leaderboards", icon: Trophy,          mobile: true, visible: p => can(p, "leaderboards.view") },
     { to: "/scouting",     label: "Scouting",     icon: ClipboardList,   visible: p => can(p, "scouting.view") },
 ]
 
-/** The tabs the More sheet lists under Pages: every tab this role can see that isn't in the bar. */
-export function moreTabs(perms: PermPolicy | null | undefined): NavTab[] {
-    return CORE_TABS.filter(t => !t.mobile && (!t.visible || t.visible(perms)))
+/** The tabs the Dashboard lists on phones: every tab this role can see but the Dashboard, bar tabs included. */
+export function dashboardListTabs(perms: PermPolicy | null | undefined): NavTab[] {
+    return CORE_TABS.filter(t => t.to !== "/dashboard" && (!t.visible || t.visible(perms)))
 }
 
-/** Routes reached through the More sheet besides its tabs: the Control Panel pages and Settings. */
-const MORE_ROUTES = ["/control", "/settings"]
+/** Pages the Dashboard's list opens besides its tabs: the Control Panel pages. */
+const OFF_BAR_ROUTES = ["/control"]
 
 /**
- * Whether `pathname` is a page reached through the More sheet, so the bar's More
- * tab shows as current there. Ignores permissions: a page a role can't open
- * redirects away before this matters.
+ * Whether `pathname` is a page with no tab in the bar, reached on phones through
+ * the Dashboard's list, so the bar's Dashboard tab shows as current there.
+ * Ignores permissions: a page a role can't open redirects away before this matters.
  */
-export function isMorePage(pathname: string): boolean {
+export function isOffBarPage(pathname: string): boolean {
     const under = (to: string) => pathname === to || pathname.startsWith(to + "/")
-    return CORE_TABS.some(t => !t.mobile && under(t.to)) || MORE_ROUTES.some(under)
+    return CORE_TABS.some(t => !t.mobile && under(t.to)) || OFF_BAR_ROUTES.some(under)
 }

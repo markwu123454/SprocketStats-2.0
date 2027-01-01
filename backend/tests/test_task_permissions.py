@@ -51,8 +51,8 @@ def test_has_task_authority_handles_unknown_role():
     assert has_task_authority("not_a_real_role") is False
 
 
-def test_task_buckets_is_every_subteam_plus_general_in_order():
-    # Declaration order in ROLE_DEFINITIONS, deduplicated, with "general" last --
+def test_task_buckets_is_every_subteam_plus_captains_and_general_in_order():
+    # Declaration order in ROLE_DEFINITIONS, deduplicated, then "captains" and "general" --
     # matches the spec's bucket list exactly.
     assert task_buckets() == [
         "cad",
@@ -62,6 +62,7 @@ def test_task_buckets_is_every_subteam_plus_general_in_order():
         "publicity",
         "operations",
         "outreach",
+        "captains",
         "general",
     ]
 

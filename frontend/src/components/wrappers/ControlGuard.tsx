@@ -8,7 +8,7 @@ import { CONTROL_SECTIONS, visibleSections } from "@/lib/controlSections"
  * Permission gate for the Control Panel routes.
  *
  * With a `section`, looks it up by route segment and applies the same `visible`
- * predicate the desktop sidebar and the mobile More sheet use, so entry rules
+ * predicate the desktop sidebar and the Dashboard's list on phones use, so entry rules
  * never drift from what's shown. `/control` itself has no page: mounted there
  * without a `section`, this opens the first section the role can see.
  *

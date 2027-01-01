@@ -1,4 +1,5 @@
 import { useAuth, useOnboardedUser } from "@/contexts/authContext"
+import { usePageHeader } from "@/contexts/pageHeaderContext"
 import { getPerm } from "@/lib/permissions"
 import { LogOut, Mail, ShieldCheck, Palette, Navigation, Bell, ListChecks, CalendarClock, Milestone, Megaphone, UserX, Pencil, ImagePlus, ImageOff } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -11,7 +12,7 @@ import {
     resetCustomBackground, setBackgroundDim, setCustomBackground,
 } from "@/lib/customBackground"
 import { useDiscardGuard } from "@/lib/useDiscardGuard"
-import { fieldErrorClass, focusRing, helperClass, inputClass, typeH1, typeH2 } from "@/lib/uiClasses"
+import { fieldErrorClass, focusRing, helperClass, inputClass, typeH2 } from "@/lib/uiClasses"
 import {
     getPushPreferences, getPushState, setPushPreferences, subscribeToPush, syncPushSubscription,
     unsubscribeFromPush, type PushCategory, type PushPreferences, type PushState,
@@ -22,8 +23,8 @@ const NAV_TEXT_KEY = "nav-show-text"
 const API = import.meta.env.VITE_BACKEND_URL
 const ABSENCE_PUSH_LEVELS = ["lead", "captain"]
 
-const PUSH_CATEGORY_ROWS: { key: PushCategory; label: string; description: string; icon: typeof Bell }[] = [
-    { key: "task_assigned",    label: "Task assignments",   description: "When someone assigns you a task or adds you to one", icon: ListChecks },
+const PUSH_CATEGORY_ROWS: { key: PushCategory; label: string; description?: string; icon: typeof Bell }[] = [
+    { key: "task_assigned",    label: "Task assignments",   icon: ListChecks },
     { key: "meeting_reminder", label: "Meeting reminders",  description: "A day before each team meeting",                    icon: CalendarClock },
     { key: "event_reminder",   label: "Competition events", description: "The evening before and morning of each event",      icon: Milestone },
     { key: "meeting_absence",  label: "Absence reports",    description: "When someone you oversee reports they'll miss a meeting", icon: UserX },
@@ -35,6 +36,7 @@ function getNavTextPref(): boolean {
 }
 
 export default function SettingPage() {
+    usePageHeader("Settings")
     const { logout, refreshUser, offline } = useAuth()
     const user = useOnboardedUser()
     const [editingName, setEditingName] = useState(false)
@@ -185,8 +187,6 @@ export default function SettingPage() {
 
     return (
         <div className="max-w-lg mx-auto px-4 py-8 flex flex-col gap-8">
-            <h1 className={`${typeH1} theme-h1-color`}>Settings</h1>
-
             {/* Account Section */}
             <section className="rounded-xl border theme-border theme-bg overflow-hidden divide-y divide-[var(--theme-border)]">
                 <h2 className={`${typeH2} theme-subtext-color px-4 py-3`}>Account</h2>
@@ -267,9 +267,7 @@ export default function SettingPage() {
                         <ImageOff size={16} className="theme-subtext-color shrink-0" />
                         <div>
                             <p className="text-sm font-medium theme-text">Let other members see my profile picture</p>
-                            <p className="text-xs theme-subtext-color">
-                                {offline ? "Changing this needs a connection" : "When off, they see your initial instead"}
-                            </p>
+                            {offline && <p className="text-xs theme-subtext-color">Changing this needs a connection</p>}
                         </div>
                     </div>
                     <Toggle
@@ -304,7 +302,6 @@ export default function SettingPage() {
                             <Palette size={16} className="theme-subtext-color shrink-0" />
                             <div>
                                 <p className="text-sm font-medium theme-text">Theme</p>
-                                <p className="text-xs theme-subtext-color">Choose your visual style</p>
                             </div>
                         </div>
                         <div
@@ -391,15 +388,15 @@ export default function SettingPage() {
                             <Bell size={16} className="theme-subtext-color shrink-0" />
                             <div>
                                 <p className="text-sm font-medium theme-text">Push notifications</p>
-                                <p className="text-xs theme-subtext-color">
-                                    {pushState === "unsupported"
-                                        ? "Not supported in this browser"
-                                        : pushState === "denied"
-                                            ? "Blocked - enable in your browser's site settings"
-                                            : offline
-                                                ? "Changing notifications needs a connection"
-                                                : "Get notified on this device"}
-                                </p>
+                                {(pushState === "unsupported" || pushState === "denied" || offline) && (
+                                    <p className="text-xs theme-subtext-color">
+                                        {pushState === "unsupported"
+                                            ? "Not supported in this browser"
+                                            : pushState === "denied"
+                                                ? "Blocked - enable in your browser's site settings"
+                                                : "Changing notifications needs a connection"}
+                                    </p>
+                                )}
                             </div>
                         </div>
                         <Toggle
@@ -429,7 +426,7 @@ export default function SettingPage() {
                                         <Icon size={16} className="theme-subtext-color shrink-0" />
                                         <div>
                                             <p className="text-sm font-medium theme-text">{label}</p>
-                                            <p className="text-xs theme-subtext-color">{description}</p>
+                                            {description && <p className="text-xs theme-subtext-color">{description}</p>}
                                         </div>
                                     </div>
                                     <Toggle

@@ -22,14 +22,15 @@ Motion explains where something came from. It never decorates.
 | Dialog | Fade and scale from 95%, 200ms | Alert dialog: same |
 | Scrim | Fade, same duration as its surface | Same |
 | Snackbar | Slide and fade, 200ms | Same |
-| Page change | None | None |
+| Page change | None | Slide, 220ms with `ease-standard`: the old page leaves to one side as the new one arrives from the other; see [navigation](navigation.md#page-slides) |
 
 ## Rules
 
 - Animate `transform` and `opacity` only. The login sheet's `height` animation is an accepted exception, since its content reflows.
 - Nothing above 400ms except looping progress.
 - Exits are faster than entrances.
-- A running transition never blocks interaction.
+- A running transition never blocks interaction. The page slide is the one exception: the
+  View Transitions API holds input for its 220ms.
 
 ## Reduced motion
 
@@ -56,8 +57,11 @@ and snaps at once.
   designed for arrival.
 - **The sheet enter is fixed at 340ms,** in place of the 340 to 380 range. M3's emphasized enter
   is about 400ms, but these sheets open constantly, so slightly faster wins.
-- **No page transitions.** The shell stays still and only the outlet changes, which already reads
-  as continuous. Transitions would slow a heavily used tab bar.
+- **Pages slide on phones.** This replaces an earlier "no page transitions" rule. With the
+  Dashboard listing every page and a back arrow on every other page, the slide shows which
+  way you went: into a page or back out of it, and left or right along the tab bar. The shell
+  still stays still; only `<main>` moves, at 220ms so a busy tab bar doesn't feel slow. Web
+  keeps instant page changes: the sidebar is a vertical list, so left and right mean nothing there.
 
 ## Remaining debt
 

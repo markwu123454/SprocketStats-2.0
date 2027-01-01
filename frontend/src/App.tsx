@@ -39,10 +39,13 @@ const ControlAttendancePage = lazy(() => import("@/pages/control/AttendancePage"
 const NotificationsPage = lazy(() => import("@/pages/control/NotificationsPage"))
 const NotificationDetailPage = lazy(() => import("@/pages/control/NotificationDetailPage"))
 const PushNotificationsPage = lazy(() => import("@/pages/control/PushNotificationsPage"))
+const PushComposePage = lazy(() => import("@/pages/control/PushNotificationsPage").then(m => ({ default: m.PushComposePage })))
+const PushDetailPage = lazy(() => import("@/pages/control/PushNotificationsPage").then(m => ({ default: m.PushDetailPage })))
 const SettingPage    = lazy(() => import("@/pages/SettingPage"))
 const NotFoundPage   = lazy(() => import("@/pages/NotFoundPage"))
 const PrivacyPage    = lazy(() => import("@/pages/PrivacyPage"))
 const TermsPage      = lazy(() => import("@/pages/TermsPage"))
+const BoardPage      = lazy(() => import("@/pages/BoardPage"))
 
 function Protected({children}: {children: ReactNode}) {
     return <AuthWrapper>{children}</AuthWrapper>
@@ -66,6 +69,9 @@ export default function App() {
                                     <Route path="/onboarding" element={<OnboardingPageRouter/>}/>
                                     <Route path="/privacy" element={<PrivacyPage/>}/>
                                     <Route path="/terms" element={<TermsPage/>}/>
+                                    {/* The task board on a TV: nobody signs in, the board
+                                        has its own cookie (pages/BoardPage.tsx). */}
+                                    <Route path="/board" element={<BoardPage/>}/>
 
                                     {/* One guard for the whole shell: AuthWrapper gates
                                         AppShell + every child page, so all of them are
@@ -87,7 +93,7 @@ export default function App() {
                                         </Route>
                                         <Route path="/leaderboards" element={<PermGuard perm="leaderboards.view"><LeaderboardsPage/></PermGuard>}/>
                                         <Route path="/checkin"     element={<CheckinPage/>}/>
-                                        {/* The old mobile Other page; its links now live in the More sheet. */}
+                                        {/* The old mobile Other page; its links now live on the Dashboard. */}
                                         <Route path="/other"       element={<Navigate to="/dashboard" replace/>}/>
                                         <Route path="/scouting"    element={<PermGuard perm="scouting.view"><ScoutingPage/></PermGuard>}/>
                                         <Route path="/scouting/scout" element={<PermGuard perm="scouting.view"><ScoutingFormPage/></PermGuard>}/>
@@ -102,6 +108,8 @@ export default function App() {
                                         <Route path="/control/notifications/new" element={<ControlGuard section="notifications"><NotificationDetailPage isNew/></ControlGuard>}/>
                                         <Route path="/control/notifications/:id" element={<ControlGuard section="notifications"><NotificationDetailPage/></ControlGuard>}/>
                                         <Route path="/control/push"           element={<ControlGuard section="push"><PushNotificationsPage/></ControlGuard>}/>
+                                        <Route path="/control/push/new"       element={<ControlGuard section="push"><PushComposePage/></ControlGuard>}/>
+                                        <Route path="/control/push/:id"       element={<ControlGuard section="push"><PushDetailPage/></ControlGuard>}/>
                                         <Route path="/settings"    element={<SettingPage/>}/>
 
                                         {/* Catches any authenticated dead-end not matched above.

@@ -2,8 +2,8 @@ import { useOnboardedUser } from "@/contexts/authContext"
 import { getPerm } from "@/lib/permissions"
 
 /**
- * The signed-in member's name, email and role, as both account menus show them
- * (the desktop dropdown and the mobile More sheet).
+ * The signed-in member's name, email and role, as the desktop account dropdown
+ * shows them.
  */
 export default function AccountSummary({ className = "" }: { className?: string }) {
     const user = useOnboardedUser()

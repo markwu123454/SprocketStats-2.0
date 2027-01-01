@@ -1,9 +1,11 @@
 import {useEffect, useState, type ReactNode} from "react"
-import { Link } from "react-router-dom"
+import SlideLink from "@/components/SlideLink"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { useBootstrapped } from "@/contexts/bootstrapContext"
+import { usePageHeader } from "@/contexts/pageHeaderContext"
 import { Calendar, ChevronRight, ListChecks, LogIn, QrCode, ScanLine, UserX } from "lucide-react"
 import Avatar from "@/components/Avatar.tsx"
+import DashboardPageList from "@/components/DashboardPageList"
 import MyCodeDialog from "@/components/MyCodeDialog"
 import ScannerDialog from "@/components/ScannerDialog"
 import Skeleton from "@/components/ui/Skeleton"
@@ -72,6 +74,7 @@ const cardStyle = { background: "var(--theme-bg)", borderColor: "var(--theme-bor
 
 export default function DashboardPage() {
     const user = useOnboardedUser()
+    usePageHeader("Dashboard")
     const [meetings, setMeetings]   = useBootstrapped<MeetingHours[] | null>("meetings", null)
     const [rawEvents, setRawEvents] = useBootstrapped<EventEntry[]>("events", [])
     const [currentEvent]            = useBootstrapped<EventInfo | null>("current_event", null)
@@ -198,16 +201,14 @@ export default function DashboardPage() {
         )
 
     return (
-        <div className="max-w-7xl mx-auto px-4 py-8 flex flex-col gap-8">
+        <div className="px-4 md:px-6 py-8 flex flex-col gap-8">
             {/* Header */}
             <div className="flex items-center gap-4">
                 <Avatar name={user.name} picture={user.picture} size={48} className="ring-2" />
-                <div className="flex-1 min-w-0">
-                    <h1 className="text-2xl font-bold theme-text">
-                        Welcome back, {user.display_name}
-                    </h1>
-                    <p className="text-sm theme-subtext-color">Here's your overview</p>
-                </div>
+                {/* The greeting, not the page title: that's "Dashboard" in the top bar. */}
+                <p className="flex-1 min-w-0 text-2xl font-bold theme-text">
+                    Welcome back, {user.display_name}
+                </p>
                 {canScan && (
                     <button
                         type="button"
@@ -237,9 +238,10 @@ export default function DashboardPage() {
                 <ActiveEventCard active={active} hasHub={hasHub} eventKey={key} seed={seeded} userId={user.id} />
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* As many 20rem-or-wider columns as fit, so wide screens get more cards per row. */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
                 {/* This week's meeting */}
-                <Link to="/meetings" className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`} style={cardStyle}>
+                <SlideLink to="/meetings" className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`} style={cardStyle}>
                     <div className="flex items-center justify-between">
                         <span className="text-sm font-medium theme-text opacity-70">This week</span>
                         <Calendar size={18} className="theme-text-contrast opacity-80" />
@@ -277,7 +279,7 @@ export default function DashboardPage() {
                         </p>
                     )}
                     <span className="mt-auto flex items-center gap-1 text-sm font-semibold theme-text-contrast">{myAbsence ? "Change on Meetings" : "View meetings"}<ChevronRight size={16} aria-hidden="true" /></span>
-                </Link>
+                </SlideLink>
 
                 {/* Kiosk check-in status */}
                 <div className="rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm" style={cardStyle}>
@@ -325,6 +327,9 @@ export default function DashboardPage() {
                         </>
                     )}
                 </div>
+
+                {/* Phones: the pages the bottom bar has no room for */}
+                <DashboardPageList />
 
                 {/* Who's out -- leads/captains/mentors only, and only when someone is */}
                 {target && showOthersAbsent && (
@@ -375,7 +380,7 @@ export default function DashboardPage() {
                                             )
                                         }
                                         return (
-                                            <Link
+                                            <SlideLink
                                                 key={task.id}
                                                 to="/tasks"
                                                 state={{ bucket: "all", who: "me", taskId: task.id } satisfies TasksPageState}
@@ -390,18 +395,18 @@ export default function DashboardPage() {
                                                         </span>
                                                     ))}
                                                 </p>
-                                            </Link>
+                                            </SlideLink>
                                         )
                                     })}
                                 </div>
-                                <Link
+                                <SlideLink
                                     to="/tasks"
                                     state={{ bucket: "all", who: "me" } satisfies TasksPageState}
                                     className="text-sm theme-text-contrast hover:underline flex items-center gap-1 self-start"
                                 >
                                     {myTasks.length > 5 ? `View all (${myTasks.length})` : "Open tasks"}
                                     <ChevronRight size={14} />
-                                </Link>
+                                </SlideLink>
                             </>
                         )}
                     </div>
