@@ -213,9 +213,9 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 ### Storage
 
 `backend/core/storage.py` wraps an S3-compatible client. Add `boto3` to `pyproject.toml`.
-- Settings: `STORAGE_ENDPOINT_URL`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`. Read them lazily, and document them in `SELF_HOSTING.md`.
+- Settings: `STORAGE_ENDPOINT_URL`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`. `STORAGE_REGION` is optional (default `auto`). Read them lazily, and document them in `SELF_HOSTING.md`.
 - Without them, `storage.enabled()` is false, file routes return 503, and all of Phase 1 still works.
-- Run network calls through `asyncio.to_thread`, so they don't block the server.
+- Run network calls on the module's own thread pool, so they don't block the server. Not `asyncio.to_thread`: its pool also does DNS lookups for new database connections, so a hung bucket could stop the whole app.
 - Keys are generated: `parts/{part_id}/{revision_id}/{file_id}`. Never put the user's filename in a key.
 - File bytes never pass through FastAPI, apart from the small header check below.
 
@@ -240,7 +240,11 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 - Release needs at least one confirmed file. In one transaction: the old released revision becomes `obsolete`, this one becomes `released`, and a part in `design` moves to `ready`.
 - Released, rejected and obsolete revisions can't change. A correction is a new revision.
 - PDFs open inline; DXF and STEP download. Clean filenames before using them in a header.
-- When creating an upload, also clear that revision's unconfirmed files older than 24 hours.
+- When creating an upload, also clear that revision's unconfirmed files older than 24 hours. Release and reject clear all of its unconfirmed files.
+- The upload's required headers are `Content-Type` and `If-None-Match: *`. The second means a URL can create a file but never replace one, so the provider must support it. A 412 from storage means the file is already there: go on to confirm.
+- Limits: label 20 characters, note 2000, 20 files per revision (409 past that).
+- Confirm is safe to repeat. An upload that hasn't arrived is a 409 and keeps its row; storage being unreachable is a 503 and deletes nothing.
+- `pending_revision_count` counts drafts with at least one confirmed file.
 
 **Tests:** fake the storage module. Cover disabled storage, wrong type, wrong size, unconfirmed files staying hidden, each permission, one released revision at a time, and release moving the stage.
 

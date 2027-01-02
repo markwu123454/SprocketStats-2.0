@@ -88,6 +88,12 @@ def current_season(now: datetime | None = None) -> int:
     return local.year + 1 if local.month >= 9 else local.year
 
 
+def check_text(key: str, value: str) -> None:
+    """Refuse what Postgres can't store: a NUL or half a surrogate pair."""
+    if "\x00" in value or any("\ud800" <= ch <= "\udfff" for ch in value):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{key} has invalid characters")
+
+
 async def _clean(values: dict, part_id: uuid.UUID | None = None) -> dict:
     """Normalize and validate the text fields of a create or edit body."""
     # Checked here, not on the models: a length constraint there rejects a lone
@@ -95,9 +101,7 @@ async def _clean(values: dict, part_id: uuid.UUID | None = None) -> dict:
     for key, value in values.items():
         if not isinstance(value, str):
             continue
-        # Postgres can't store a NUL or half a surrogate pair.
-        if "\x00" in value or any("\ud800" <= ch <= "\udfff" for ch in value):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{key} has invalid characters")
+        check_text(key, value)
         if len(value) > _MAX_LENGTHS.get(key, len(value)):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{key} is too long")
     for key in _REQUIRED:
@@ -122,6 +126,7 @@ async def _clean(values: dict, part_id: uuid.UUID | None = None) -> dict:
 def row_to_part(r) -> dict:
     """Shape a joined `parts` row (see `db.parts._SELECT_PART`) into the `Part` JSON shape."""
     d = dict(r)
+    released = d.get("released_revision_id")
     return {
         "id": str(d["id"]),
         "part_number": d["part_number"],
@@ -138,9 +143,56 @@ def row_to_part(r) -> dict:
         "created_by": d["created_by"],
         "created_by_name": d.get("created_by_name"),
         "task_count": d.get("task_count") or 0,
+        "released_revision": {"id": str(released), "label": d["released_revision_label"]} if released else None,
+        "pending_revision_count": d.get("pending_revision_count") or 0,
         "archived_at": d["archived_at"].isoformat() if d["archived_at"] else None,
         "created_at": d["created_at"].isoformat(),
         "updated_at": d["updated_at"].isoformat(),
+    }
+
+
+def file_to_json(f) -> dict:
+    """Shape a `part_files` row; where it is stored is never sent out."""
+    return {
+        "id": str(f["id"]),
+        "revision_id": str(f["revision_id"]),
+        "kind": f["kind"],
+        "filename": f["filename"],
+        "size_bytes": f["size_bytes"],
+        "uploaded_by_name": f["uploaded_by_name"],
+        "created_at": f["created_at"].isoformat(),
+    }
+
+
+def revision_to_json(r: dict) -> dict:
+    """Shape a revision and its files (see `db.part_revisions`)."""
+    return {
+        "id": str(r["id"]),
+        "part_id": str(r["part_id"]),
+        "label": r["label"],
+        "status": r["status"],
+        "review_note": r["review_note"],
+        "created_by": r["created_by"],
+        "created_by_name": r["created_by_name"],
+        "reviewed_by": r["reviewed_by"],
+        "reviewed_by_name": r["reviewed_by_name"],
+        "created_at": r["created_at"].isoformat(),
+        "reviewed_at": r["reviewed_at"].isoformat() if r["reviewed_at"] else None,
+        "files": [file_to_json(f) for f in r["files"]],
+    }
+
+
+async def part_detail(part_id: uuid.UUID) -> dict:
+    """One part with its tasks and revisions; 404 if there is no such part."""
+    row = await db.get_part(part_id)
+    if row is None:
+        raise _not_found()
+    tasks = await db.list_part_tasks(part_id)
+    revisions = await db.list_revisions(part_id)
+    return {
+        **row_to_part(row),
+        "tasks": [{"id": str(t["id"]), "title": t["title"], "status": t["status"]} for t in tasks],
+        "revisions": [revision_to_json(r) for r in revisions],
     }
 
 
@@ -165,15 +217,8 @@ async def list_parts(archived: bool = False, user: dict = Depends(require_part_v
 
 @router.get("/{part_id}")
 async def get_part(part_id: uuid.UUID, user: dict = Depends(require_part_view)):
-    """One part, archived or not, with the tasks it's linked to."""
-    row = await db.get_part(part_id)
-    if row is None:
-        raise _not_found()
-    tasks = await db.list_part_tasks(part_id)
-    return {
-        **row_to_part(row),
-        "tasks": [{"id": str(t["id"]), "title": t["title"], "status": t["status"]} for t in tasks],
-    }
+    """One part, archived or not, with its tasks and revisions."""
+    return await part_detail(part_id)
 
 
 @router.post("")

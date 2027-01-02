@@ -22,6 +22,8 @@ dependencies = [
     "itsdangerous==2.2.0",
     "cryptography==48.0.0",
     "pywebpush==2.3.0",
+    # Drawing uploads to an S3-compatible bucket (core/storage.py); optional to configure.
+    "boto3==1.45.11",
     # zoneinfo reads the OS timezone database; Windows has none, so local
     # development there needs this package (Linux/Docker don't).
     "tzdata; sys_platform == 'win32'",

@@ -51,9 +51,16 @@ _SELECT_PART = """
            CASE WHEN c.banned_at IS NULL THEN p.created_by END AS created_by,
            p.archived_at, p.created_at, p.updated_at,
            CASE WHEN c.banned_at IS NULL THEN c.display_name END AS created_by_name,
-           (SELECT count(*) FROM task_parts l WHERE l.part_id = p.id) AS task_count
+           (SELECT count(*) FROM task_parts l WHERE l.part_id = p.id) AS task_count,
+           rel.id AS released_revision_id, rel.label AS released_revision_label,
+           -- Drafts with something to look at: these are waiting for a decision.
+           (SELECT count(*) FROM part_revisions d
+            WHERE d.part_id = p.id AND d.status = 'draft'
+              AND EXISTS (SELECT 1 FROM part_files f
+                          WHERE f.revision_id = d.id AND f.confirmed_at IS NOT NULL)) AS pending_revision_count
     FROM parts p
     LEFT JOIN users c ON c.id = p.created_by
+    LEFT JOIN part_revisions rel ON rel.part_id = p.id AND rel.status = 'released'
 """
 
 # Columns update_part() may touch. Stage and quantity made only move through

@@ -227,6 +227,40 @@ Note that changing a user's role clears `approved_by` ([backend/db/users.py:234]
 
 ---
 
+## 11. Drawing storage (optional)
+
+Parts can carry drawings (PDF, DXF, STEP) if you give the backend an S3-compatible bucket. Without one everything else works and uploads are hidden. Browsers upload and download directly with the bucket, using short-lived URLs the backend signs, so keep the bucket **private**.
+
+The provider must support `If-None-Match` on `PUT`: it is what stops an upload URL from replacing a file that has already been checked. With Cloudflare R2:
+
+1. Create a bucket.
+2. Create an R2 API token with **Object Read & Write** on that bucket only. Note the access key ID, the secret access key and the S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`).
+3. In the bucket's settings, add this CORS policy. The origin must be your frontend's exact origin, scheme included and no trailing slash:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://your-app.vercel.app"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type", "If-None-Match"]
+  }
+]
+```
+
+4. Set the secrets:
+
+```bash
+flyctl secrets set \
+  STORAGE_ENDPOINT_URL="https://<account-id>.r2.cloudflarestorage.com" \
+  STORAGE_BUCKET="<bucket name>" \
+  STORAGE_ACCESS_KEY_ID="..." \
+  STORAGE_SECRET_ACCESS_KEY="..."
+```
+
+All four are needed; with any one missing or blank, uploads stay off. Other providers may also need `STORAGE_REGION` (R2 uses the default, `auto`).
+
+---
+
 ## Environment variable reference
 
 **Backend** (Fly secrets).
@@ -258,6 +292,11 @@ Note that changing a user's role clears `approved_by` ([backend/db/users.py:234]
 | `DISCORD_MEMBER_ROLE_ID` | no | **runs**, same as above | numeric id of the role to ping (Developer Mode → right-click the role → Copy Role ID). If the ping doesn't notify anyone, enable "Allow anyone to @mention this role". |
 | `DATABASE_URL_LABEL_STUDIO` | no | **runs**, fails only on labeling queries | second Neon database |
 | `ENV` | no | **runs** as production | `production` or `development` |
+| `STORAGE_ENDPOINT_URL` | no | **runs**, drawing uploads hidden | S3-compatible endpoint (step 11) |
+| `STORAGE_BUCKET` | no | **runs**, drawing uploads hidden | a private bucket |
+| `STORAGE_ACCESS_KEY_ID` | no | **runs**, drawing uploads hidden | |
+| `STORAGE_SECRET_ACCESS_KEY` | no | **runs**, drawing uploads hidden | a secret: set it with `flyctl secrets set` |
+| `STORAGE_REGION` | no | **runs**, defaults to `auto` | only for providers that need a real region |
 
 **Frontend** (Vercel): `VITE_BACKEND_URL`.
 
