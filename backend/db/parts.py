@@ -91,6 +91,10 @@ _SELECT_PART = """
            (SELECT count(*) FROM part_notes n
             LEFT JOIN users nu ON nu.id = n.author_id
             WHERE n.part_id = p.id AND nu.banned_at IS NULL) AS note_count,
+           (SELECT n.id FROM part_notes n
+            LEFT JOIN users nu ON nu.id = n.author_id
+            WHERE n.part_id = p.id AND nu.banned_at IS NULL
+            ORDER BY n.created_at DESC, n.id DESC LIMIT 1) AS last_note_id,
            COALESCE(
                (SELECT json_agg(json_build_object(
                            'id', u.id, 'display_name', u.display_name,
@@ -393,11 +397,16 @@ async def hand_off_part(part_id, actor_id: str, role: str, to_user: str | None, 
 
 async def list_part_handoffs(part_id) -> list[asyncpg.Record]:
     """Return the part's last 50 changes of designer or maker, newest first.
-    Banned people are not named, and what they wrote is hidden, as with task notes."""
+    Banned people are not named, and what they wrote is hidden, as with task notes.
+    So `kind` says what happened, from who is stored rather than who is named."""
     async with _query("list_part_handoffs", "Failed to fetch history") as conn:
         return await conn.fetch(
             """
             SELECT h.id, h.role, h.created_at,
+                   CASE WHEN h.to_user IS NULL THEN 'free'
+                        WHEN h.by_user IS NULL OR h.to_user <> h.by_user THEN 'handed'
+                        WHEN h.from_user IS NULL THEN 'claimed'
+                        ELSE 'took' END AS kind,
                    CASE WHEN b.banned_at IS NULL THEN h.note END AS note,
                    CASE WHEN f.banned_at IS NULL THEN f.display_name END AS from_name,
                    CASE WHEN t.banned_at IS NULL THEN t.display_name END AS to_name,

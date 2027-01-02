@@ -3,7 +3,7 @@ import { Plus, Unlink } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
 import OpenDrawing from "@/components/parts/OpenDrawing"
-import { StageBadge } from "@/components/parts/PartCard"
+import { StageAndMaker } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartPicker from "@/components/parts/PartPicker"
 import type { OnboardedUser } from "@/contexts/authContext"
@@ -141,7 +141,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                     <span className="max-w-full text-sm font-semibold leading-snug break-words theme-h1-color">{p.name}</span>
                                     {line && <span className="max-w-full text-xs theme-subtext-color break-words">{line}</span>}
                                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                        <StageBadge stage={p.stage} />
+                                        <StageAndMaker part={p} />
                                         {progress && <span className="text-xs theme-subtext-color whitespace-nowrap">{progress}</span>}
                                     </span>
                                 </button>

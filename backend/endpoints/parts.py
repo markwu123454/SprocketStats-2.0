@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import db
 from core import push_notify
-from core.permissions import PART_WORK, can, get_permissions_for_role, may_be_on_part
+from core.permissions import PART_WORK, can, get_perm, get_permissions_for_role, may_be_on_part
 from core.security import require_access
 from .people import decode_contributors, picture_for
 
@@ -202,6 +202,7 @@ def row_to_part(r, viewer: dict) -> dict:
             for c in decode_contributors(d.get("contributors"))
         ],
         "note_count": d.get("note_count") or 0,
+        "last_note_id": str(d["last_note_id"]) if d.get("last_note_id") else None,
         "task_count": d.get("task_count") or 0,
         "drawing": {
             "id": str(drawing_id),
@@ -251,6 +252,7 @@ async def part_detail(part_id: uuid.UUID, viewer: dict) -> dict:
             {
                 "id": str(h["id"]),
                 "role": h["role"],
+                "kind": h["kind"],
                 "from_name": h["from_name"],
                 "to_name": h["to_name"],
                 "by_name": h["by_name"],
@@ -289,9 +291,14 @@ async def list_parts(archived: bool = False, user: dict = Depends(require_part_v
 
 @router.get("/people")
 async def list_people(_: dict = Depends(require_part_view)):
-    """Who can be put on a part. Names and ids only, as `GET /tasks/people`."""
+    """Who can be put on a part: names and ids as `GET /tasks/people`, and the
+    subteam, so the likely ones can be listed first."""
     return [
-        {"id": r["id"], "display_name": r["display_name"]}
+        {
+            "id": r["id"],
+            "display_name": r["display_name"],
+            "subteam": get_perm(get_permissions_for_role(r["role"]), "subteam"),
+        }
         # The query already leaves out the banned and the half-joined.
         for r in await db.list_task_people()
         if may_be_on_part({**r, "onboarding_complete": True, "banned_at": None})

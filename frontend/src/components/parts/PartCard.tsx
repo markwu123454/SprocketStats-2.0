@@ -1,9 +1,25 @@
 import OpenDrawing from "@/components/parts/OpenDrawing"
+import TaskAvatar from "@/components/tasks/TaskAvatar"
 import { STAGE_LABEL, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
 import { focusRing, typeBadge } from "@/lib/uiClasses"
 
 export function StageBadge({ stage }: { stage: PartStage }) {
     return <span className={`rounded-full border theme-border theme-bg px-2 py-0.5 whitespace-nowrap theme-text ${typeBadge}`}>{STAGE_LABEL[stage]}</span>
+}
+
+/** A row's stage, with who's making the part beside it once someone is. */
+export function StageAndMaker({ part, className = "" }: { part: Part; className?: string }) {
+    return (
+        <span className={`flex items-center gap-2 ${className}`}>
+            <StageBadge stage={part.stage} />
+            {part.maker_id && (
+                <span className="flex" title={`Made by ${part.maker_name}`}>
+                    <span aria-hidden="true" className="flex"><TaskAvatar name={part.maker_name} picture={part.maker_picture} /></span>
+                    <span className="sr-only">Made by {part.maker_name}</span>
+                </span>
+            )}
+        </span>
+    )
 }
 
 /** One part as a row of the list; the whole row opens its details. */
@@ -25,7 +41,7 @@ export default function PartCard({ part, selected, onOpen }: {
                     {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
                 </span>
                 <span className="flex flex-wrap items-center sm:flex-col sm:items-end gap-x-3 gap-y-1 shrink-0">
-                    <StageBadge stage={part.stage} />
+                    <StageAndMaker part={part} className="sm:flex-row-reverse" />
                     {count && <span className="text-xs theme-subtext-color whitespace-nowrap">{count}</span>}
                 </span>
             </button>

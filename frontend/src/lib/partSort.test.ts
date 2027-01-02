@@ -4,7 +4,7 @@ import type { Part } from "@/lib/partsApi"
 
 const part = (id: string, over: Partial<Part> = {}): Part => ({
     id, part_number: null, name: id, season: 2027, subsystem: "General", material: null, process: null,
-    notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", created_by: "u1",
+    notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", designer_id: null, designer_name: null, designer_picture: null, maker_id: null, maker_name: null, maker_picture: null, contributors: [], note_count: 0, created_by: "u1",
     created_by_name: null, task_count: 0, drawing: null, archived_at: null,
     created_at: "2027-01-01T00:00:00+00:00", updated_at: "2027-01-01T00:00:00+00:00", ...over,
 })
