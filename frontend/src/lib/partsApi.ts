@@ -9,7 +9,7 @@ export type PartProcess = "cnc_router" | "mill" | "lathe" | "laser" | "print_3d"
 export const STAGES: PartStage[] = ["design", "ready", "making", "made", "installed"]
 export const STAGE_LABEL: Record<PartStage, string> = {
     design: "In design",
-    ready: "Ready to make",
+    ready: "Ready",
     making: "Making",
     made: "Made",
     installed: "Installed",
