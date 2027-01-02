@@ -333,7 +333,9 @@ export function useTaskBoard(): TaskBoard {
     const applyPartCounts = useCallback((taskId: string, parts: Pick<Part, "stage">[]) => {
         mutations.current++
         const made = parts.filter(isPartDone).length
-        setTasks(prev => prev.map(t => t.id === taskId ? { ...t, part_count: parts.length, parts_made_count: made } : t))
+        // A task that has had parts keeps its Parts section once they're gone.
+        setTasks(prev => prev.map(t => t.id === taskId
+            ? { ...t, uses_parts: t.uses_parts || parts.length > 0, part_count: parts.length, parts_made_count: made } : t))
     }, [setTasks])
 
     // Offline the board is read-only: edit and status menus hide, and any other

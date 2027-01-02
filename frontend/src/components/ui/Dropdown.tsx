@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Check, ChevronDown, GripHorizontal } from "lucide-react"
 import Sheet from "@/components/ui/Sheet"
 import { fuzzyFilter } from "@/lib/fuzzyMatch"
@@ -24,6 +24,8 @@ interface DropdownProps {
     searchable?: boolean
     searchPlaceholder?: string
     label?: string
+    /** Shown on the trigger in place of the value, for an icon button. Its name still says the value. */
+    triggerContent?: ReactNode
     /** Mount with the menu already open. For "reveal a picker" flows where the
      *  control only appears *because* the user just asked for it — without
      *  this they'd have to click a second time to see the options. */
@@ -53,6 +55,7 @@ export default function Dropdown({
                                      searchable = false,
                                      searchPlaceholder = "Search…",
                                      label,
+                                     triggerContent,
                                      defaultOpen = false,
                                      onOpenChange,
                                  }: DropdownProps) {
@@ -269,13 +272,17 @@ export default function Dropdown({
                 aria-haspopup="listbox"
                 aria-expanded={showMenu}
                 aria-label={label ? triggerName(label, selected ? selected.label : placeholder) : undefined}
-                className={`flex items-center justify-between gap-2 w-full text-left transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${focusRing} ${triggerClassName}`}
+                className={`flex items-center ${triggerContent ? "justify-center" : "justify-between"} gap-2 w-full text-left transition-opacity disabled:cursor-not-allowed disabled:opacity-40 ${focusRing} ${triggerClassName}`}
             >
-                <span className="truncate">{selected ? selected.label : placeholder}</span>
-                <ChevronDown
-                    size={16}
-                    className={`theme-subtext-color shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
-                />
+                {triggerContent ?? (
+                    <>
+                        <span className="truncate">{selected ? selected.label : placeholder}</span>
+                        <ChevronDown
+                            size={16}
+                            className={`theme-subtext-color shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+                        />
+                    </>
+                )}
             </button>
 
             {showMenu && modalMode && (

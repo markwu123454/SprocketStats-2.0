@@ -45,6 +45,8 @@ export interface Task {
     /** Linked parts, archived ones left out, and how many of them are made or installed. */
     part_count: number
     parts_made_count: number
+    /** Whether the task shows a Parts section. Always true while parts are linked. */
+    uses_parts: boolean
 }
 
 export interface Person {
@@ -74,6 +76,7 @@ export interface CreateTaskInput {
     event_key?: string | null
     /** Parts to link from the start. The task isn't created if one is gone or archived. */
     part_ids?: string[]
+    uses_parts?: boolean
 }
 
 /** PATCH body — a subset of the editable fields. `status` excludes "done":
@@ -88,6 +91,8 @@ export interface UpdateTaskInput {
     due_date?: string | null
     /** Link to (or, with null, unlink from) an event hub. Creator or authority set. */
     event_key?: string | null
+    /** Refused (409) when turned off while parts are linked. */
+    uses_parts?: boolean
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
