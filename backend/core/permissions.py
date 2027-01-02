@@ -56,7 +56,10 @@ STUDENT_EMAIL_DOMAIN = "stu.wvusd.org"
 #   * `parts.view` -- read parts; `parts.edit` -- create and edit them;
 #     and mark them ready to make; `parts.make` -- record shop progress;
 #     `parts.release` -- archive and restore. Linking parts to a task also
-#     follows the task's own rules.
+#     follows the task's own rules. Any member who takes part in tasks may be a
+#     part's designer, maker or helper, hand either role on and write on the part
+#     (see `may_be_on_part`); `parts.release` also adds or removes other helpers,
+#     deletes other people's notes and hands on an installed part.
 # Visitors need no approval, so anyone with a Google account can be one: their
 # policy grants none of the above.
 ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
@@ -143,6 +146,28 @@ def role_requires_approval(role: str | None) -> bool:
     :returns: ``True`` if the role is locked behind approval, else ``False``.
     """
     return bool(get_perm(get_permissions_for_role(role), "requires_approval"))
+
+
+def can_see_parts(person) -> bool:
+    """Whether a `users` row is an approved, onboarded, unbanned account that can
+    see parts."""
+    return (
+        bool(person["onboarding_complete"])
+        and person["banned_at"] is None
+        and not (role_requires_approval(person["role"]) and person["approved_by"] is None)
+        and can(get_permissions_for_role(person["role"]), "parts.view")
+    )
+
+
+# Holding all of these lets someone be on a part. It gives no say over the
+# part's stage or count, so it isn't limited to the people who design or make.
+PART_WORK = ("tasks.participate", "parts.view")
+
+
+def may_be_on_part(person) -> bool:
+    """Whether a `users` row is a member who can see parts."""
+    perms = get_permissions_for_role(person["role"])
+    return can_see_parts(person) and all(can(perms, path) for path in PART_WORK)
 
 
 def role_is_student(role: str | None) -> bool:

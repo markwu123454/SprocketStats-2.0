@@ -10,7 +10,7 @@ import type { TaskBoard } from "@/lib/useTaskBoard"
 const mocks = vi.hoisted(() => ({
     perms: {} as Record<string, Record<string, boolean>>, offline: false,
     fetchParts: vi.fn(), createPart: vi.fn(), progressPart: vi.fn(), archivePart: vi.fn(),
-    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(),
+    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(), fetchPartsConfig: vi.fn(),
     createTask: vi.fn(), updateTask: vi.fn(), fetchNotes: vi.fn(), confirmDialog: vi.fn(),
 }))
 vi.mock("@/contexts/authContext", () => ({
@@ -22,6 +22,7 @@ vi.mock("@/lib/partsApi", async original => ({
     ...await original<typeof import("@/lib/partsApi")>(),
     fetchParts: mocks.fetchParts, createPart: mocks.createPart, progressPart: mocks.progressPart, archivePart: mocks.archivePart,
     fetchTaskParts: mocks.fetchTaskParts, linkTaskParts: mocks.linkTaskParts, unlinkTaskPart: mocks.unlinkTaskPart,
+    fetchPartsConfig: mocks.fetchPartsConfig,
 }))
 vi.mock("@/lib/tasksApi", async original => ({
     ...await original<typeof import("@/lib/tasksApi")>(),
@@ -39,13 +40,13 @@ const task = (over: Partial<Task> = {}): Task => ({
     assignee_id: "u1", assignee_name: "Test", assignee_picture: null, due_date: null, event_key: null,
     created_by: "u2", created_by_name: "Maya", finished_by: null, finished_by_name: null, reviewed_by: null, reviewed_by_name: null,
     created_at: "2026-03-01T00:00:00Z", updated_at: "2026-03-01T00:00:00Z", contributors: [], note_count: 0,
-    part_count: 0, parts_made_count: 0,
+    part_count: 0, parts_made_count: 0, uses_parts: true,
     ...over,
 })
 
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "Drivetrain", material: null, process: "mill",
-    notes: null, qty_needed: 1, qty_made: 0, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 1, qty_made: 0, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-03-01T00:00:00+00:00", updated_at: "2026-03-01T00:00:00+00:00",
     ...over,
 })
@@ -68,6 +69,10 @@ const detail = (t: Task, board: TaskBoard) => render(createElement(TaskDetail, {
     task: t, board, user: user(), people: [], noteDraft: "", onNoteDraftChange: vi.fn(), onEdit: vi.fn(),
 }))
 const form = (board: TaskBoard, onClose = vi.fn()) => render(createElement(TaskFormSheet, { mode: "create", board, people: [], defaultBucket: "general", onClose }))
+const editForm = (t: Task, board = makeBoard()) => render(createElement(TaskFormSheet, { mode: "edit", task: t, board, people: [], defaultBucket: "general", onClose: vi.fn() }))
+const partsSwitch = () => [...document.querySelectorAll<HTMLButtonElement>("[role=switch]")]
+    .find(s => document.getElementById(s.getAttribute("aria-labelledby")!)?.textContent === "Parts")
+const flipParts = async () => { await act(async () => partsSwitch()!.click()) }
 
 const nameOf = (b: Element) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? ""
 const buttons = () => [...document.querySelectorAll("button")]
@@ -104,6 +109,7 @@ beforeEach(() => {
     mocks.fetchParts.mockResolvedValue([plate, shaft])
     mocks.fetchTaskParts.mockResolvedValue([])
     mocks.confirmDialog.mockResolvedValue(true)
+    mocks.fetchPartsConfig.mockResolvedValue({ uploads_enabled: true, max_file_bytes: 1 })
     host = document.body.appendChild(document.createElement("div"))
     root = createRoot(host)
 })
@@ -116,7 +122,8 @@ describe("parts on a new task", () => {
         mocks.createTask.mockResolvedValue(task())
         await form(makeBoard())
         await type(labelled("Task"), "Build it")
-        await click("Add parts")
+        await flipParts()
+        await click("Link part")
         await tick("Gearbox plate")
         await tick("Pivot shaft")
         await type(document.querySelector<HTMLInputElement>('[aria-label="Search parts"]')!, "Spacer")
@@ -127,7 +134,7 @@ describe("parts on a new task", () => {
         expect(mocks.createPart).toHaveBeenCalledTimes(1)
         // The new part's form must not submit the task it was opened from.
         expect(mocks.createTask).not.toHaveBeenCalled()
-        await click("Add 3 parts")
+        await click("Link 3 parts")
         await settle()
         await click("Create task")
         expect(mocks.createTask.mock.calls[0][0].part_ids).toEqual(["p1", "p2", "p3"])
@@ -144,13 +151,127 @@ describe("parts on a new task", () => {
     it("offers no new part without parts.edit, and no parts at all without parts.view", async () => {
         mocks.perms = { parts: { view: true } }
         await form(makeBoard())
-        await click("Add parts")
+        await flipParts()
+        await click("Link part")
         expect(find("Create part")).toHaveLength(0)
         act(() => root.unmount())
         root = createRoot(host)
         mocks.perms = {}
         await form(makeBoard())
-        expect(find("Add parts")).toHaveLength(0)
+        expect(partsSwitch()).toBeUndefined()
+        expect(find("Link part")).toHaveLength(0)
+    })
+
+    it("keeps focus in the form when a chosen part is unlinked", async () => {
+        await form(makeBoard())
+        await flipParts()
+        await click("Link part")
+        await tick("Gearbox plate")
+        await tick("Pivot shaft")
+        await click("Link 2 parts")
+        await settle()
+        button("Unlink Gearbox plate").focus()
+        await click("Unlink Gearbox plate")
+        expect(document.activeElement).toBe(button("Unlink Pivot shaft"))
+        await click("Unlink Pivot shaft")
+        expect(document.activeElement).toBe(button("Link part"))
+    })
+
+    it("lets Tab pass the area suggestions", async () => {
+        await form(makeBoard({ tasks: [task({ area: "Gearbox" })] }))
+        await act(async () => document.querySelector<HTMLInputElement>("[role=combobox]")!.focus())
+        expect(document.querySelector<HTMLButtonElement>("[role=listbox] [role=option]")!.tabIndex).toBe(-1)
+    })
+
+    it("has parts off to start with, and sends them only when switched on", async () => {
+        mocks.createTask.mockResolvedValue(task())
+        await form(makeBoard())
+        await type(labelled("Task"), "Build it")
+        expect(partsSwitch()!.getAttribute("aria-checked")).toBe("false")
+        expect(find("Link part")).toHaveLength(0)
+        await click("Create task")
+        expect(mocks.createTask.mock.calls[0][0]).not.toHaveProperty("uses_parts")
+
+        await flipParts()
+        expect(find("Link part")).toHaveLength(1)
+        await click("Create task")
+        expect(mocks.createTask.mock.calls[1][0].uses_parts).toBe(true)
+        expect(mocks.createTask.mock.calls[1][0]).not.toHaveProperty("part_ids")
+    })
+
+    it("drops the chosen parts when switched off, and counts the switch as a change", async () => {
+        mocks.createTask.mockResolvedValue(task())
+        const onClose = vi.fn()
+        await form(makeBoard(), onClose)
+        await flipParts()
+        mocks.confirmDialog.mockResolvedValueOnce(false)
+        await click("Cancel")
+        expect(mocks.confirmDialog).toHaveBeenCalledTimes(1)
+        expect(onClose).not.toHaveBeenCalled()
+
+        await click("Link part")
+        await tick("Gearbox plate")
+        await click("Link 1 part")
+        await settle()
+        expect(find("Unlink Gearbox plate")).toHaveLength(1)
+        await flipParts()
+        await flipParts()
+        expect(find("Unlink Gearbox plate")).toHaveLength(0)
+        await flipParts()
+        await type(labelled("Task"), "Build it")
+        await click("Create task")
+        expect(mocks.createTask.mock.calls[0][0]).not.toHaveProperty("part_ids")
+        expect(mocks.createTask.mock.calls[0][0]).not.toHaveProperty("uses_parts")
+    })
+})
+
+describe("parts on an existing task", () => {
+    it("can be switched on later", async () => {
+        mocks.updateTask.mockResolvedValue(task())
+        await editForm(task({ uses_parts: false }))
+        expect(find("Link part")).toHaveLength(0)
+        await flipParts()
+        await click("Save changes")
+        expect(mocks.updateTask.mock.calls[0][1].uses_parts).toBe(true)
+    })
+
+    it("leaves the switch out of a save that didn't touch it", async () => {
+        mocks.updateTask.mockResolvedValue(task())
+        await editForm(task({ uses_parts: false }))
+        await type(labelled("Task"), "Renamed")
+        await click("Save changes")
+        expect(mocks.updateTask.mock.calls[0][1]).not.toHaveProperty("uses_parts")
+    })
+
+    it("starts on for a task with parts on and nothing linked, and can be switched off", async () => {
+        mocks.updateTask.mockResolvedValue(task())
+        await editForm(task())
+        expect(partsSwitch()!.getAttribute("aria-checked")).toBe("true")
+        expect(partsSwitch()!.disabled).toBe(false)
+        await type(labelled("Task"), "Renamed")
+        await click("Save changes")
+        expect(mocks.updateTask.mock.calls[0][1]).not.toHaveProperty("uses_parts")
+        await flipParts()
+        await click("Save changes")
+        expect(mocks.updateTask.mock.calls[1][1].uses_parts).toBe(false)
+    })
+
+    it("can't be switched off while parts are linked, and says why", async () => {
+        const linked = task({ part_count: 1 })
+        // Linked after the form opened: the board's copy says so.
+        await editForm(task(), makeBoard({ tasks: [linked] }))
+        expect(partsSwitch()!.disabled).toBe(true)
+        expect(partsSwitch()!.getAttribute("aria-checked")).toBe("true")
+        expect(document.getElementById(partsSwitch()!.getAttribute("aria-describedby")!)?.textContent).toBe("Unlink its parts to turn this off.")
+    })
+
+    it("has no section in the details while off, and only the button while on and empty", async () => {
+        await detail(task({ uses_parts: false }), makeBoard())
+        expect(document.body.textContent).not.toContain("Parts")
+        expect(find("Link part")).toHaveLength(0)
+        await detail(task(), makeBoard())
+        expect(document.body.textContent).toContain("Parts")
+        expect(find("Link part")).toHaveLength(1)
     })
 })
 
@@ -162,10 +283,10 @@ describe("a task's parts", () => {
         mocks.linkTaskParts.mockResolvedValue([shaft, plate])
         const board = makeBoard()
         await detail(task({ part_count: 1, parts_made_count: 1 }), board)
-        await click("Add parts")
+        await click("Link part")
         expect([...document.querySelectorAll("label")].some(l => l.textContent?.startsWith("Pivot shaft"))).toBe(false)
         await tick("Gearbox plate")
-        await click("Add 1 part")
+        await click("Link 1 part")
         await settle()
         expect(mocks.linkTaskParts).toHaveBeenCalledWith("t1", ["p1"])
         expect(board.applyPartCounts).toHaveBeenLastCalledWith("t1", [shaft, plate])
@@ -177,15 +298,15 @@ describe("a task's parts", () => {
         mocks.linkTaskParts.mockRejectedValueOnce(failure())
         const board = makeBoard()
         await detail(task(), board)
-        await click("Add parts")
+        await click("Link part")
         await tick("Gearbox plate")
-        await click("Add 1 part")
+        await click("Link 1 part")
         expect(document.querySelector("[role=alert]")?.textContent).toContain("That part is archived")
         expect(board.setActionError).not.toHaveBeenCalled()
 
         let fail!: (e: Error) => void
         mocks.linkTaskParts.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
-        await click("Add 1 part")
+        await click("Link 1 part")
         await click("Close")
         await settle()
         await act(async () => fail(failure()))
@@ -245,7 +366,7 @@ describe("a task's parts", () => {
     it("lets a member with no connection to the task add and unlink", async () => {
         mocks.fetchTaskParts.mockResolvedValue([plate, shaft])
         await detail(task({ ...linked, assignee_id: "u2" }), makeBoard({ canChangeStatus: () => false }))
-        expect(find("Add parts")).toHaveLength(1)
+        expect(find("Link part")).toHaveLength(1)
         expect(find("Unlink Gearbox plate")).toHaveLength(1)
     })
 
@@ -254,7 +375,7 @@ describe("a task's parts", () => {
         mocks.fetchTaskParts.mockResolvedValue([plate, shaft])
         await detail(task(linked), makeBoard({ canChangeStatus: () => false, readOnly: true }))
         expect(document.body.textContent).toContain("Gearbox plate")
-        expect(find("Add parts")).toHaveLength(0)
+        expect(find("Link part")).toHaveLength(0)
         expect(find("Unlink Gearbox plate")).toHaveLength(0)
         await detail(task(), makeBoard({ canChangeStatus: () => false, readOnly: true }))
         expect(document.body.textContent).not.toContain("Parts")
@@ -265,7 +386,7 @@ describe("a task's parts", () => {
         await detail(task(linked), makeBoard({ offline: true, canChangeStatus: () => false }))
         expect(document.body.textContent).toContain("1 of 2 made")
         expect(mocks.fetchTaskParts).not.toHaveBeenCalled()
-        expect(find("Add parts")).toHaveLength(0)
+        expect(find("Link part")).toHaveLength(0)
     })
 
     it("asks before a review with unfinished parts, and can be cancelled or confirmed", async () => {
@@ -301,5 +422,16 @@ describe("task card", () => {
         expect(host.textContent).toContain("3 of 5 parts")
         await card(task())
         expect(host.textContent).not.toMatch(/of \d+ part/)
+    })
+})
+
+describe("drawings on a task", () => {
+    it("opens a part's drawing from its row", async () => {
+        const drawn = part({ drawing: { id: "d1", filename: "plate.pdf", created_at: "2026-03-01T00:00:00+00:00" } })
+        mocks.fetchParts.mockResolvedValue([drawn, shaft])
+        mocks.fetchTaskParts.mockResolvedValue([drawn, shaft])
+        await detail(task({ part_count: 2 }), makeBoard())
+        const open = [...document.querySelectorAll("a")].filter(a => a.getAttribute("href")?.endsWith("/download"))
+        expect(open.map(a => [a.getAttribute("aria-label"), a.target, a.closest("button")])).toEqual([["Open drawing for Gearbox plate", "_blank", null]])
     })
 })

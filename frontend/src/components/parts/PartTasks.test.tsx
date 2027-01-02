@@ -38,12 +38,12 @@ const task = (over: Partial<Task> = {}): Task => ({
     assignee_id: "u1", assignee_name: "Test", assignee_picture: null, due_date: null, event_key: null,
     created_by: "u2", created_by_name: "Maya", finished_by: null, finished_by_name: null, reviewed_by: null, reviewed_by_name: null,
     created_at: "2026-03-01T00:00:00Z", updated_at: "2026-03-01T00:00:00Z", contributors: [], note_count: 0,
-    part_count: 0, parts_made_count: 0,
+    part_count: 0, parts_made_count: 0, uses_parts: true,
     ...over,
 })
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: null, name: "Gearbox plate", season: 2027, subsystem: "General", material: null, process: null,
-    notes: null, qty_needed: 1, qty_made: 1, stage: "made", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 1, qty_made: 1, stage: "made", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-03-01T00:00:00+00:00", updated_at: "2026-03-01T00:00:00+00:00",
     ...over,
 })
@@ -118,18 +118,30 @@ describe("a part's tasks on the Parts page", () => {
     it("adds several, offering every task, finished ones last", async () => {
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         expect(rows()).toEqual(["Build the gearboxCAD · In progress", "Wire the armCAD · To do", "Paint the cartCAD · In progress", "Old bumperCAD · Done"])
         await tick("Wire the arm")
         await tick("Old bumper")
-        await click("Add to 2 tasks")
+        await click("Link 2 tasks")
         await settle()
         expect(mocks.linkTaskParts.mock.calls).toEqual([["t3", ["p1"]], ["t2", ["p1"]]])
-        expect(find("Remove from Wire the arm")).toHaveLength(1)
-        expect(find("Remove from Old bumper")).toHaveLength(1)
+        expect(find("Unlink Wire the arm")).toHaveLength(1)
+        expect(find("Unlink Old bumper")).toHaveLength(1)
         expect(inStore("t2")).toMatchObject({ part_count: 1, parts_made_count: 1 })
         expect((store.get("parts") as Part[])[0].task_count).toBe(2)
         expect(document.querySelector("[role=dialog]")).toBeNull()
+    })
+
+    it("turns the Parts section on for the task it links to", async () => {
+        server = server.map(t => t.id === "t3" ? { ...t, uses_parts: false } : t)
+        // The server's list is slow to catch up, so this is what was written here.
+        await page()
+        mocks.fetchTasks.mockImplementation(() => new Promise(() => {}))
+        await click("Link task")
+        await tick("Wire the arm")
+        await click("Link 1 task")
+        await settle()
+        expect(inStore("t3")).toMatchObject({ uses_parts: true, part_count: 1 })
     })
 
     it("removes from a task, counting at once, and moves focus on", async () => {
@@ -137,35 +149,35 @@ describe("a part's tasks on the Parts page", () => {
         await page()
         // The counts must be right even if asking again fails.
         mocks.fetchTasks.mockRejectedValue(new Error("network"))
-        button("Remove from Build the gearbox").focus()
-        await click("Remove from Build the gearbox")
+        button("Unlink Build the gearbox").focus()
+        await click("Unlink Build the gearbox")
         expect(mocks.unlinkTaskPart).toHaveBeenCalledWith("t1", "p1")
-        expect(find("Remove from Build the gearbox")).toHaveLength(0)
+        expect(find("Unlink Build the gearbox")).toHaveLength(0)
         expect(inStore("t1")).toMatchObject({ part_count: 0, parts_made_count: 0 })
         expect((store.get("parts") as Part[])[0].task_count).toBe(1)
-        expect(document.activeElement).toBe(button("Remove from Old bumper"))
-        await click("Remove from Old bumper")
-        expect(document.activeElement).toBe(button("Add to task"))
+        expect(document.activeElement).toBe(button("Unlink Old bumper"))
+        await click("Unlink Old bumper")
+        expect(document.activeElement).toBe(button("Link task"))
     })
 
     it("adds to and removes from someone else's task", async () => {
         on = ["t1"]
         await page()
-        await click("Add to task")
+        await click("Link task")
         await tick("Paint the cart")
-        await click("Add to 1 task")
+        await click("Link 1 task")
         await settle()
         expect(mocks.linkTaskParts).toHaveBeenCalledWith("t4", ["p1"])
-        await click("Remove from Paint the cart")
+        await click("Unlink Paint the cart")
         expect(mocks.unlinkTaskPart).toHaveBeenCalledWith("t4", "p1")
-        expect(find("Remove from Paint the cart")).toHaveLength(0)
+        expect(find("Unlink Paint the cart")).toHaveLength(0)
     })
 
     it("says so when there's no task to offer", async () => {
         server = []
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         expect(document.querySelector("[role=dialog]")!.textContent).toContain("No tasks yet")
     })
 
@@ -173,9 +185,9 @@ describe("a part's tasks on the Parts page", () => {
         archived = "2026-03-02T00:00:00+00:00"
         server = server.map(t => t.id === "t1" ? { ...t, part_count: 0, parts_made_count: 0 } : t)
         await page()
-        expect(find("Add to task")).toHaveLength(0)
-        await click("Remove from Build the gearbox")
-        expect(find("Remove from Build the gearbox")).toHaveLength(0)
+        expect(find("Link task")).toHaveLength(0)
+        await click("Unlink Build the gearbox")
+        expect(find("Unlink Build the gearbox")).toHaveLength(0)
         expect(inStore("t1")).toMatchObject({ part_count: 0, parts_made_count: 0 })
     })
 
@@ -183,8 +195,8 @@ describe("a part's tasks on the Parts page", () => {
         mocks.perms = { parts: { view: true }, tasks: { view: true } }
         await page()
         expect(document.body.textContent).toContain("Build the gearbox")
-        expect(find("Add to task")).toHaveLength(0)
-        expect(find("Remove from Build the gearbox")).toHaveLength(0)
+        expect(find("Link task")).toHaveLength(0)
+        expect(find("Unlink Build the gearbox")).toHaveLength(0)
         expect(mocks.fetchTasks).not.toHaveBeenCalled()
         on = []
         act(() => root.unmount())
@@ -198,14 +210,14 @@ describe("a part's tasks on the Parts page", () => {
         mocks.perms = MEMBER
         mocks.offline = true
         await page()
-        expect(find("Add to task")).toHaveLength(0)
-        expect(find("Remove from Build the gearbox")).toHaveLength(0)
+        expect(find("Link task")).toHaveLength(0)
+        expect(find("Unlink Build the gearbox")).toHaveLength(0)
     })
 
     it("keeps what worked when some tasks fail, and leaves those selected", async () => {
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         const link = mocks.linkTaskParts.getMockImplementation()!
         mocks.linkTaskParts.mockImplementation(async (taskId: string, ids: string[]) => {
             if (taskId === "t2") throw Object.assign(new Error("Not allowed"), { status: 403 })
@@ -213,26 +225,26 @@ describe("a part's tasks on the Parts page", () => {
         })
         await tick("Wire the arm")
         await tick("Old bumper")
-        await click("Add to 2 tasks")
-        expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("Couldn't add to Old bumper. Not allowed")
+        await click("Link 2 tasks")
+        expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("Couldn't link Old bumper. Not allowed")
         expect(rows().join()).not.toContain("Wire the arm")
         expect(checkbox("Old bumper").checked).toBe(true)
-        expect(find("Add to 1 task")).toHaveLength(1)
-        expect(find("Remove from Wire the arm")).toHaveLength(1)
+        expect(find("Link 1 task")).toHaveLength(1)
+        expect(find("Unlink Wire the arm")).toHaveLength(1)
     })
 
     it("still reports a failure after the picker was closed", async () => {
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         let fail!: (e: Error) => void
         mocks.linkTaskParts.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
         await tick("Wire the arm")
-        await click("Add to 1 task")
+        await click("Link 1 task")
         await click("Close")
         await settle()
         await act(async () => fail(new Error("network")))
-        expect(document.querySelector("aside [role=alert]")?.textContent).toContain("Couldn't add to Wire the arm.")
+        expect(document.querySelector("aside [role=alert]")?.textContent).toContain("Couldn't link Wire the arm.")
     })
 
     it("never puts an older list of tasks back over a change", async () => {
@@ -240,9 +252,9 @@ describe("a part's tasks on the Parts page", () => {
         const before = server
         let land!: (list: Task[]) => void
         mocks.fetchTasks.mockImplementationOnce(() => new Promise<Task[]>(r => { land = r }))
-        await click("Add to task")
+        await click("Link task")
         await tick("Wire the arm")
-        await click("Add to 1 task")
+        await click("Link 1 task")
         await act(async () => land(before))
         expect(inStore("t3").part_count).toBe(1)
     })
@@ -261,32 +273,32 @@ describe("a part's tasks on the Parts page", () => {
     it.each(["fails", "works"])("leaves a reopened picker alone when the first add %s", async outcome => {
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         const link = mocks.linkTaskParts.getMockImplementation()!
         let land!: () => void
         mocks.linkTaskParts.mockImplementation((taskId: string, ids: string[]) => new Promise((resolve, reject) => {
             land = () => outcome === "works" ? resolve(link(taskId, ids)) : reject(new Error("network"))
         }))
         await tick("Wire the arm")
-        await click("Add to 1 task")
+        await click("Link 1 task")
         await click("Close")
         await settle()
-        await click("Add to task")
+        await click("Link task")
         await tick("Old bumper")
         await act(async () => land())
         await settle()
         expect(checkbox("Old bumper").checked).toBe(true)
-        expect(document.querySelector("aside [role=alert]")?.textContent?.includes("Couldn't add to Wire the arm.") ?? false).toBe(outcome === "fails")
+        expect(document.querySelector("aside [role=alert]")?.textContent?.includes("Couldn't link Wire the arm.") ?? false).toBe(outcome === "fails")
     })
 
     it("only says a picker button is waiting, so it keeps focus, and ignores a second press", async () => {
         on = []
         await page()
-        await click("Add to task")
+        await click("Link task")
         mocks.linkTaskParts.mockImplementation(() => new Promise(() => {}))
         await tick("Wire the arm")
-        await click("Add to 1 task")
-        for (const name of ["Adding\u2026", "Cancel"]) {
+        await click("Link 1 task")
+        for (const name of ["Linking\u2026", "Cancel"]) {
             expect(button(name).disabled).toBe(false)
             expect(button(name).getAttribute("aria-disabled")).toBe("true")
             await click(name)
@@ -302,7 +314,7 @@ describe("a part's tasks on the Parts page", () => {
         await page()
         // Its one counted part is another one.
         mocks.fetchTasks.mockRejectedValue(new Error("network"))
-        await click("Remove from Build the gearbox")
+        await click("Unlink Build the gearbox")
         expect(inStore("t1")).toMatchObject({ part_count: 1, parts_made_count: 1 })
         expect(document.activeElement).toBe(document.querySelector("aside button"))
     })
@@ -313,7 +325,7 @@ describe("a part's tasks on the Parts page", () => {
         await page()
         const before = server
         server = server.map(t => t.id === "t1" ? { ...t, title: "Renamed since" } : t)
-        await click("Add to task")
+        await click("Link task")
         await act(async () => land(before))
         expect(inStore("t1").title).toBe("Renamed since")
     })
@@ -322,9 +334,9 @@ describe("a part's tasks on the Parts page", () => {
         on = ["t1"]
         await page()
         mocks.unlinkTaskPart.mockRejectedValue(new Error("network"))
-        await click("Remove from Build the gearbox")
-        expect(find("Remove from Build the gearbox")).toHaveLength(1)
-        expect(document.querySelector("aside [role=alert]")?.textContent).toContain("Couldn't remove it from Build the gearbox.")
+        await click("Unlink Build the gearbox")
+        expect(find("Unlink Build the gearbox")).toHaveLength(1)
+        expect(document.querySelector("aside [role=alert]")?.textContent).toContain("Couldn't unlink Build the gearbox.")
     })
 
     it("records a removal that lands after the details have gone, and says tasks changed", async () => {
@@ -332,7 +344,7 @@ describe("a part's tasks on the Parts page", () => {
         await page()
         let land!: () => void
         mocks.unlinkTaskPart.mockImplementation(() => new Promise<void>(r => { land = r }))
-        await click("Remove from Build the gearbox")
+        await click("Unlink Build the gearbox")
         const heard = vi.fn()
         window.addEventListener(TASKS_CHANGED, heard)
         act(() => root.unmount())
@@ -373,7 +385,7 @@ describe("a task's parts, whatever its status", () => {
             server = [task({ ...over, status, part_count: stages.length, parts_made_count: 2 })]
             mocks.fetchTaskParts.mockResolvedValue(stages.map(stage => part({ id: stage, name: stage, stage })))
             await render(createElement(Harness, { id: "t1" }))
-            expect(find("Add parts")).toHaveLength(1)
+            expect(find("Link part")).toHaveLength(1)
             for (const stage of stages) expect(find(`Unlink ${stage}`)).toHaveLength(1)
         })
 
@@ -399,9 +411,9 @@ describe("a task's parts, whatever its status", () => {
         await oneTask(0)
         let land!: (parts: Part[]) => void
         mocks.linkTaskParts.mockImplementation(() => new Promise<Part[]>(r => { land = r }))
-        await click("Add parts")
+        await click("Link part")
         await tick("Gearbox plate")
-        await click("Add 1 part")
+        await click("Link 1 part")
         await render(createElement(Harness, { id: "t1", closed: true }))
         mocks.fetchTasks.mockRejectedValue(new Error("network"))
         await act(async () => land([part({ task_count: 1 })]))
@@ -416,7 +428,7 @@ describe("a task's parts, whatever its status", () => {
         expect((store.get("parts") as Part[])[0].task_count).toBe(0)
     })
 
-    it("moves focus to the next unlink button, then to Add parts", async () => {
+    it("moves focus to the next unlink button, then to Link part", async () => {
         await oneTask(2)
         let held = [part({ task_count: 1 }), loose]
         mocks.fetchTaskParts.mockImplementation(async () => held)
@@ -426,7 +438,7 @@ describe("a task's parts, whatever its status", () => {
         await click("Unlink Gearbox plate")
         expect(document.activeElement).toBe(button("Unlink Pivot shaft"))
         await click("Unlink Pivot shaft")
-        expect(document.activeElement).toBe(button("Add parts"))
+        expect(document.activeElement).toBe(button("Link part"))
     })
 
     it.each(["fails", "works"])("leaves a reopened parts picker alone when the first add %s", async outcome => {
@@ -436,17 +448,17 @@ describe("a task's parts, whatever its status", () => {
         mocks.linkTaskParts.mockImplementation(() => new Promise((resolve, reject) => {
             land = () => outcome === "works" ? resolve([part({ task_count: 1 })]) : reject(new Error("network"))
         }))
-        await click("Add parts")
+        await click("Link part")
         await tick("Gearbox plate")
-        await click("Add 1 part")
+        await click("Link 1 part")
         await click("Close")
         await settle()
-        await click("Add parts")
+        await click("Link part")
         await tick("Pivot shaft")
         await act(async () => land())
         await settle()
         expect(checkbox("Pivot shaft").checked).toBe(true)
-        expect(failure).toBe(outcome === "fails" ? "Couldn't add the parts." : null)
+        expect(failure).toBe(outcome === "fails" ? "Couldn't link the parts." : null)
     })
 
     it("shows a task board already open a change made after its screen had gone", async () => {

@@ -5,6 +5,7 @@ import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
+import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
 import PartTasks from "@/components/parts/PartTasks"
 import { PROCESS_LABEL, STAGES, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
@@ -87,6 +88,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
 
     return (
         <div className="flex flex-col gap-5">
+            <PartDrawings part={part} board={board} />
+
             {!readOnly && (
                 <div className="flex flex-col gap-3">
                     <div className="flex items-center gap-4">

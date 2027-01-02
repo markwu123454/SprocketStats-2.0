@@ -153,7 +153,7 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
                 onLeave={() => void run(() => leaveTask(task.id))}
             />
 
-            {can(user.permissions, "parts.view") && <TaskParts task={task} board={board} user={user} />}
+            {(task.uses_parts || task.part_count > 0) && can(user.permissions, "parts.view") && <TaskParts task={task} board={board} user={user} />}
 
             <div className="border-t theme-border pt-4">
                 <NotesThread

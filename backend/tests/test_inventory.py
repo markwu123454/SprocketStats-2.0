@@ -708,9 +708,9 @@ def test_a_part_says_what_the_shelf_holds():
         "part_number", "name", "season", "subsystem", "material", "process", "notes", "qty_needed",
         "qty_made", "stage", "source", "created_by", "archived_at",
     )} | {"id": "p", "created_at": _now(), "updated_at": _now(), "inventory_id": None, "inventory_quantity": None}
-    assert row_to_part(row)["inventory"] is None
+    assert row_to_part(row, {"sub": "u"})["inventory"] is None
     # None left is still an item to link to.
-    assert row_to_part(row | {"inventory_id": "i", "inventory_quantity": 0})["inventory"] == {"id": "i", "quantity": 0}
+    assert row_to_part(row | {"inventory_id": "i", "inventory_quantity": 0}, {"sub": "u"})["inventory"] == {"id": "i", "quantity": 0}
 
 
 # ── Schema ──────────────────────────────────────────────────────────────

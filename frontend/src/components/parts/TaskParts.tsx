@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Plus, Unlink } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
+import OpenDrawing from "@/components/parts/OpenDrawing"
 import { StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartPicker from "@/components/parts/PartPicker"
@@ -91,7 +92,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         const picker = opening.current
         const list = await linkTaskParts(task.id, parts.map(p => p.id)).catch((err: unknown) => {
             // The picker says so itself, unless it was closed while this was on the way.
-            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't add the parts."))
+            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't link the parts."))
             throw err
         })
         version.current++
@@ -144,6 +145,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                         {progress && <span className="text-xs theme-subtext-color whitespace-nowrap">{progress}</span>}
                                     </span>
                                 </button>
+                                <OpenDrawing part={p} />
                                 {canLink && (
                                     <Button variant="icon" data-remove aria-label={`Unlink ${p.name}`} className={`shrink-0 ${waitingClass}`} aria-disabled={busy}
                                         onClick={e => void unlink(p, i, e.currentTarget)}>
@@ -166,7 +168,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             {canLink && !pending && (
                 <button ref={addButton} type="button" onClick={() => { opening.current += 1; setPicking(true) }}
                     className={`${compactButtonClass} self-start mt-1 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                    <Plus size={14} aria-hidden="true" />Add parts
+                    <Plus size={14} aria-hidden="true" />Link part
                 </button>
             )}
             {picking && <PartPicker board={partBoard} exclude={shown?.map(p => p.id)} onConfirm={link} onClose={() => { opening.current += 1; setPicking(false) }} />}

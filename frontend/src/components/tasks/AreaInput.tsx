@@ -84,6 +84,8 @@ export default function AreaInput({ value, onChange, suggestions, placeholder, i
                             key={area}
                             type="button"
                             role="option"
+                            // Arrows and Enter choose. Tab must pass by: the list is gone as the input blurs.
+                            tabIndex={-1}
                             aria-selected={i === highlight}
                             // mousedown, not click: fires before the input's blur
                             // closes the list, and preventDefault keeps focus.

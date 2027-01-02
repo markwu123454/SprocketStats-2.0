@@ -216,6 +216,70 @@ def notify_task_assigned(task, assignee_id: str, actor: dict, as_contributor: bo
     queue_push_later([assignee_id], "task_assigned", "New task", body, "/tasks", f"task-{task['id']}")
 
 
+def _queue_part_push(part, user_id: str, title: str, body: str) -> None:
+    queue_push_later(
+        [user_id], "task_assigned", title, body, f"/parts?part={part['id']}", f"part-{part['id']}"
+    )
+
+
+# A push service may refuse more than 4096 bytes, and one non-ASCII character
+# can take 12 of them. The whole note is on the part.
+_PUSH_NOTE_LENGTH = 120
+
+
+def _who(actor: dict) -> str:
+    return actor.get("display_name") or actor.get("name") or "Someone"
+
+
+def _cut(text: str) -> str:
+    if len(text) <= _PUSH_NOTE_LENGTH:
+        return text
+    return text[:_PUSH_NOTE_LENGTH - 1].rstrip() + "…"
+
+
+def notify_part_helper_added(part, user_id: str, actor: dict) -> None:
+    """Tell ``user_id`` that ``actor`` added them to help make ``part``."""
+    if user_id == actor["sub"]:
+        return
+    _queue_part_push(part, user_id, "New part", f"{_who(actor)} added you to “{part['name']}”")
+
+
+def notify_part_handed(part, role: str, user_id: str, actor: dict, note: str | None) -> None:
+    """Tell a part's new designer or maker who chose them, and why if they said."""
+    if user_id == actor["sub"]:
+        return
+    if role == "designer":
+        body = f"{_who(actor)} made you the designer of “{part['name']}”"
+    else:
+        body = f"{_who(actor)} handed you the making of “{part['name']}”"
+    if note:
+        body += f": {_cut(note)}"
+    _queue_part_push(part, user_id, "New part", body)
+
+
+def notify_part_replaced(part, role: str, previous_id: str | None, actor: dict) -> None:
+    """Tell a designer or maker who lost that role who has it now; ``part`` is the
+    row after the change. Silent when it went to nobody, or they gave it up
+    themselves.
+    """
+    current = part[f"{role}_id"]
+    if previous_id in (None, actor["sub"]) or current in (None, previous_id):
+        return
+    has = "is the designer of" if role == "designer" else "has the making of"
+    _queue_part_push(part, previous_id, "Part handed on", f"{part[f'{role}_name']} {has} “{part['name']}” now")
+
+
+def notify_part_note(part, recipients: list[str], actor: dict, body: str) -> None:
+    """Pass a note on a part to the people who follow it; ``db.create_part_note``
+    says who they are."""
+    if not recipients:
+        return
+    queue_push_later(
+        recipients, "task_assigned", f"{_who(actor)} on {part['name']}", _cut(body),
+        f"/parts?part={part['id']}", f"part-notes-{part['id']}",
+    )
+
+
 # ── Meeting absences ───────────────────────────────────────────────────────────
 
 async def absence_push(meeting, absentee: dict) -> OutboxPush | None:
@@ -410,6 +474,9 @@ __all__ = [
     "queue_push",
     "queue_push_later",
     "notify_task_assigned",
+    "notify_part_assigned",
+    "notify_part_handed",
+    "notify_part_replaced",
     "absence_push",
     "due_meeting_reminders",
     "due_event_reminders",

@@ -37,10 +37,16 @@ addPlugins([refuseHtmlForAssets]);
 
 precacheAndRoute(self.__WB_MANIFEST);
 
+// A drawing's download link redirects to a storage URL that stops working after
+// a few minutes, so it must never be kept. It only comes through here where the
+// API shares this origin.
+const isDrawingDownload = (url) => /\/parts\/files\/[^/]+\/download$/.test(url.pathname);
+
 registerRoute(
     ({request, url}) =>
         request.mode === "navigate" &&
-        url.origin === self.location.origin,
+        url.origin === self.location.origin &&
+        !isDrawingDownload(url),
     new NetworkFirst({
         cacheName: "html-cache",
     })

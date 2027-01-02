@@ -13,8 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import db
 from core import push_notify
-from core.permissions import can, get_permissions_for_role
+from core.permissions import PART_WORK, can, get_permissions_for_role, may_be_on_part
 from core.security import require_access
+from .people import decode_contributors, picture_for
 
 router = APIRouter()
 
@@ -24,6 +25,8 @@ require_part_release = require_access(permissions="parts.release")
 # Which of these a progress update needs depends on the body; holding neither
 # is refused before anything is read.
 require_part_progress = require_access(permissions=["parts.make", "parts.edit"], permissions_mode="any")
+# Who may be on a part may put themselves on one, hand either role on and write.
+require_part_work = require_access(permissions=PART_WORK)
 
 # How a part gets made. Validated here, with no DB CHECK, so adding one needs no migration.
 PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "manual", "other")
@@ -35,6 +38,9 @@ _MAX_QTY = 100_000
 # about 2700 bytes; the rest keep the list and bootstrap payloads sane.
 _MAX_LENGTHS = {"name": 200, "part_number": 100, "subsystem": 100, "material": 100, "notes": 5000}
 _MIN_SEASON, _MAX_SEASON = 1992, 2100
+_MAX_HANDOFF_NOTE = 500
+# As a task note.
+_MAX_NOTE_LENGTH = 2000
 # Columns that can't be cleared.
 _REQUIRED = ("name", "season", "qty_needed")
 
@@ -68,6 +74,31 @@ class PartUpdate(BaseModel):
     process: str | None = None
     notes: str | None = None
     qty_needed: int | None = Field(None, ge=1, le=_MAX_QTY)
+
+
+class ContributorAdd(BaseModel):
+    """Optional body for `POST /parts/{id}/contributors`. Omitted (or `user_id`
+    left `None`) means "add me"."""
+
+    user_id: str | None = None
+
+
+class PartHandoff(BaseModel):
+    """Body for `POST /parts/{id}/handoff`. A null `user_id` frees the role.
+    `expected_user_id` is who the caller saw holding it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["designer", "maker"]
+    user_id: str | None
+    expected_user_id: str | None
+    note: str | None = None
+
+
+class NoteCreate(BaseModel):
+    """Body for `POST /parts/{id}/notes`. `body` is stripped before storing."""
+
+    body: str
 
 
 class PartProgress(BaseModel):
@@ -123,7 +154,25 @@ async def _clean(values: dict, part_id: uuid.UUID | None = None) -> dict:
     return values
 
 
-def row_to_part(r) -> dict:
+def _has(user: dict, *paths: str) -> bool:
+    perms = get_permissions_for_role(user.get("role"))
+    return any(can(perms, path) for path in paths)
+
+
+def _require_assigner(user: dict, detail: str) -> None:
+    """Adding someone else as a helper, or removing them, needs `parts.release`."""
+    if not _has(user, "parts.release"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+async def _check_assignable(user_id: str) -> None:
+    check_text("user_id", user_id)
+    person = await db.get_user(user_id)
+    if person is None or not may_be_on_part(person):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="That person can't be put on a part")
+
+
+def row_to_part(r, viewer: dict) -> dict:
     """Shape a joined `parts` row (see `db.parts._SELECT_PART`) into the `Part` JSON shape."""
     d = dict(r)
     drawing_id = d.get("drawing_id")
@@ -142,6 +191,17 @@ def row_to_part(r) -> dict:
         "source": d["source"],
         "created_by": d["created_by"],
         "created_by_name": d.get("created_by_name"),
+        "designer_id": d.get("designer_id"),
+        "designer_name": d.get("designer_name"),
+        "designer_picture": picture_for(viewer, d.get("designer_id"), d.get("designer_picture")),
+        "maker_id": d.get("maker_id"),
+        "maker_name": d.get("maker_name"),
+        "maker_picture": picture_for(viewer, d.get("maker_id"), d.get("maker_picture")),
+        "contributors": [
+            {"id": c["id"], "display_name": c["display_name"], "picture": picture_for(viewer, c["id"], c.get("picture"))}
+            for c in decode_contributors(d.get("contributors"))
+        ],
+        "note_count": d.get("note_count") or 0,
         "task_count": d.get("task_count") or 0,
         "drawing": {
             "id": str(drawing_id),
@@ -172,12 +232,13 @@ def file_to_json(f, main: bool) -> dict:
     }
 
 
-async def part_detail(part_id: uuid.UUID) -> dict:
-    """One part with its tasks and files; 404 if there is no such part."""
+async def part_detail(part_id: uuid.UUID, viewer: dict) -> dict:
+    """One part with its tasks, files and history; 404 if there is no such part."""
     row = await db.get_part(part_id)
     if row is None:
         raise _not_found()
     tasks = await db.list_part_tasks(part_id)
+    handoffs = await db.list_part_handoffs(part_id)
     files, kinds = [], set()
     for f in await db.list_part_files(part_id):
         # Newest main first, so the first of each kind is the main one.
@@ -187,10 +248,22 @@ async def part_detail(part_id: uuid.UUID) -> dict:
     # reads, and one answer mustn't name two different drawings.
     drawing = next((f for f in files if f["kind"] == "pdf"), None)
     return {
-        **row_to_part(row),
+        **row_to_part(row, viewer),
         "drawing": drawing and {key: drawing[key] for key in ("id", "filename", "created_at")},
         "tasks": [{"id": str(t["id"]), "title": t["title"], "status": t["status"]} for t in tasks],
         "files": files,
+        "handoffs": [
+            {
+                "id": str(h["id"]),
+                "role": h["role"],
+                "from_name": h["from_name"],
+                "to_name": h["to_name"],
+                "by_name": h["by_name"],
+                "note": h["note"],
+                "created_at": h["created_at"].isoformat(),
+            }
+            for h in handoffs
+        ],
     }
 
 
@@ -203,25 +276,43 @@ def _conflict(error: db.PartError) -> HTTPException:
         db.DuplicatePartNumberError: "Another part already has that number",
         db.PartArchivedError: "That part is archived",
         db.StaleStageError: "This part has already moved on. Refresh and try again",
+        db.PartAssignedError: "Part is already assigned",
+        db.PartHandedOnError: "Someone else has this part now",
     }[type(error)]
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+def _bad_request(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
 
 
 @router.get("")
 async def list_parts(archived: bool = False, user: dict = Depends(require_part_view)):
     """Live parts, newest first; `?archived=true` lists the archived ones instead."""
-    return [row_to_part(r) for r in await db.list_parts(archived)]
+    return [row_to_part(r, user) for r in await db.list_parts(archived)]
+
+
+@router.get("/people")
+async def list_people(_: dict = Depends(require_part_view)):
+    """Who can be put on a part. Names and ids only, as `GET /tasks/people`."""
+    return [
+        {"id": r["id"], "display_name": r["display_name"]}
+        # The query already leaves out the banned and the half-joined.
+        for r in await db.list_task_people()
+        if may_be_on_part({**r, "onboarding_complete": True, "banned_at": None})
+    ]
 
 
 @router.get("/{part_id}")
 async def get_part(part_id: uuid.UUID, user: dict = Depends(require_part_view)):
-    """One part, archived or not, with its tasks and files."""
-    return await part_detail(part_id)
+    """One part, archived or not, with its tasks, files and history."""
+    return await part_detail(part_id, user)
 
 
 @router.post("")
 async def create_part(body: PartCreate, user: dict = Depends(require_part_edit)):
-    """Create a manual part. It starts in `design` with none made."""
+    """Create a manual part. It starts in `design` with none made, designed by
+    whoever adds it."""
     values = body.model_dump()
     if values["season"] is None:
         values["season"] = current_season()
@@ -230,12 +321,12 @@ async def create_part(body: PartCreate, user: dict = Depends(require_part_edit))
         row = await db.create_part(fields, user["sub"])
     except db.DuplicatePartNumberError as e:
         raise _conflict(e)
-    return row_to_part(row)
+    return row_to_part(row, user)
 
 
 @router.patch("/{part_id}")
 async def update_part(part_id: uuid.UUID, body: PartUpdate, user: dict = Depends(require_part_edit)):
-    """Edit a part's details."""
+    """Edit a part's details. Who designs and makes it changes by handoff only."""
     existing = await db.get_part(part_id)
     if existing is None:
         raise _not_found()
@@ -244,14 +335,175 @@ async def update_part(part_id: uuid.UUID, body: PartUpdate, user: dict = Depends
 
     fields = await _clean(body.model_dump(exclude_unset=True), part_id)
     if not fields:
-        return row_to_part(existing)
+        return row_to_part(existing, user)
     try:
         row = await db.update_part(part_id, fields)
     except (db.DuplicatePartNumberError, db.PartArchivedError) as e:
         raise _conflict(e)
     if row is None:
         raise _not_found()
-    return row_to_part(row)
+    return row_to_part(row, user)
+
+
+@router.post("/{part_id}/claim")
+async def claim_part(part_id: uuid.UUID, user: dict = Depends(require_part_work)):
+    """Take the making of a part nobody is making. The stage doesn't change."""
+    try:
+        row = await db.claim_part(part_id, user["sub"])
+    except db.PartInstalledError:
+        raise _bad_request("Part is already installed")
+    except (db.PartArchivedError, db.PartAssignedError) as e:
+        raise _conflict(e)
+    if row is None:
+        raise _not_found()
+    return row_to_part(row, user)
+
+
+@router.post("/{part_id}/handoff")
+async def hand_off_part(part_id: uuid.UUID, body: PartHandoff, user: dict = Depends(require_part_work)):
+    """Change who designs or who makes a part: take the role over, give it to
+    another member or set it free, whoever has it. Anyone could take it over
+    first and then pass it on, so a holder-only rule would protect nothing. Only
+    `parts.release` changes either on an installed part."""
+    note = body.note
+    if note is not None:
+        check_text("note", note)
+        note = note.strip() or None
+        if note and len(note) > _MAX_HANDOFF_NOTE:
+            raise _bad_request("note is too long")
+    if body.user_id is not None:
+        await _check_assignable(body.user_id)
+
+    try:
+        result = await db.hand_off_part(
+            part_id, user["sub"], body.role, body.user_id, body.expected_user_id, note, _has(user, "parts.release"),
+        )
+    except db.AlreadyHoldsPartError:
+        raise _bad_request("That is already who has this part")
+    except db.PartInstalledError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the authority set may hand over an installed part"
+        )
+    except (db.PartArchivedError, db.PartHandedOnError) as e:
+        raise _conflict(e)
+    if result is None:
+        raise _not_found()
+    row, handover = result
+    if body.user_id is not None:
+        push_notify.notify_part_handed(row, body.role, body.user_id, user, note)
+    push_notify.notify_part_replaced(row, body.role, handover.previous, user)
+    return row_to_part(row, user)
+
+
+@router.post("/{part_id}/contributors")
+async def add_contributor(
+        part_id: uuid.UUID, body: ContributorAdd | None = None, user: dict = Depends(require_part_work),
+):
+    """Help make a part (the default, bodyless call), or with `parts.release` add
+    someone else. Adding a helper twice does nothing."""
+    target = (body.user_id if body else None) or user["sub"]
+    if target != user["sub"]:
+        _require_assigner(user, "Only the authority set may add other people as contributors")
+        await _check_assignable(target)
+
+    try:
+        result = await db.add_part_contributor(part_id, target)
+    except db.PartUnclaimedError:
+        raise _bad_request("Claim the part instead")
+    except db.PartInstalledError:
+        raise _bad_request("Part is already installed")
+    except db.AlreadyHoldsPartError:
+        who = "You are" if target == user["sub"] else "That person is"
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"{who} already making this part")
+    except db.PartArchivedError as e:
+        raise _conflict(e)
+    if result is None:
+        raise _not_found()
+    row, added = result
+    if added:
+        push_notify.notify_part_helper_added(row, target, user)
+    return row_to_part(row, user)
+
+
+@router.delete("/{part_id}/contributors/{user_id}")
+async def remove_contributor(part_id: uuid.UUID, user_id: str, user: dict = Depends(require_part_work)):
+    """Take someone off a part's helpers; a no-op if they weren't one. `"me"` is
+    the caller, and a maker who removes themselves gives up the making: the
+    earliest helper takes over. Removing others needs `parts.release`, and so does
+    leaving the making of an installed part."""
+    target = user["sub"] if user_id == "me" else user_id
+    if target != user["sub"]:
+        _require_assigner(user, "Only the authority set may remove other contributors")
+        check_text("user_id", target)
+
+    try:
+        row = await db.remove_part_contributor(
+            part_id, target, leaving=target == user["sub"], may_move_installed=_has(user, "parts.release"),
+        )
+    except db.PartInstalledError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the authority set may hand over an installed part"
+        )
+    except db.PartArchivedError as e:
+        raise _conflict(e)
+    if row is None:
+        raise _not_found()
+    return row_to_part(row, user)
+
+
+def _note_to_json(r, viewer: dict) -> dict:
+    return {
+        "id": str(r["id"]),
+        "part_id": str(r["part_id"]),
+        "author_id": r["author_id"],
+        "author_name": r["author_name"],
+        "author_picture": picture_for(viewer, r["author_id"], r["author_picture"]),
+        "body": r["body"],
+        "created_at": r["created_at"].isoformat(),
+    }
+
+
+@router.get("/{part_id}/notes")
+async def list_notes(part_id: uuid.UUID, user: dict = Depends(require_part_view)):
+    """A part's questions and answers, oldest first."""
+    if await db.get_part(part_id) is None:
+        raise _not_found()
+    return [_note_to_json(r, user) for r in await db.list_part_notes(part_id)]
+
+
+@router.post("/{part_id}/notes")
+async def create_note(part_id: uuid.UUID, body: NoteCreate, user: dict = Depends(require_part_work)):
+    """Write on a part, at any stage; the designer, the maker and earlier writers
+    are told."""
+    check_text("body", body.body)
+    text = body.body.strip()
+    if not text:
+        raise _bad_request("Note can't be empty")
+    if len(text) > _MAX_NOTE_LENGTH:
+        raise _bad_request("Note is too long")
+    try:
+        result = await db.create_part_note(part_id, user["sub"], text)
+    except db.PartArchivedError as e:
+        raise _conflict(e)
+    if result is None:
+        raise _not_found()
+    note, part, recipients = result
+    push_notify.notify_part_note(part, recipients, user, text)
+    return _note_to_json(note, user)
+
+
+@router.delete("/{part_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_note(part_id: uuid.UUID, note_id: uuid.UUID, user: dict = Depends(require_part_work)):
+    """Delete a note: its author, or `parts.release`."""
+    note = await db.get_part_note(note_id)
+    if note is None or str(note["part_id"]) != str(part_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    if note["author_id"] != user["sub"] and not _has(user, "parts.release"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only delete your own notes")
+    try:
+        await db.delete_part_note(part_id, note_id)
+    except db.PartArchivedError as e:
+        raise _conflict(e)
 
 
 @router.post("/{part_id}/progress")
@@ -260,6 +512,7 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
 
     Moving into or out of `design` needs `parts.edit`. Reaching or leaving a
     shop stage (anything past `ready`), and the quantity made, need `parts.make`.
+    Starting it makes the caller the maker if nobody is.
     """
     if body.stage is None and body.qty_made is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to update")
@@ -280,12 +533,12 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
 
     try:
-        row = await db.progress_part(part_id, body.expected_stage, body.stage, body.qty_made)
+        row = await db.progress_part(part_id, body.expected_stage, body.stage, body.qty_made, user["sub"])
     except (db.PartArchivedError, db.StaleStageError) as e:
         raise _conflict(e)
     if row is None:
         raise _not_found()
-    return row_to_part(row)
+    return row_to_part(row, user)
 
 
 @router.post("/{part_id}/archive")
@@ -294,7 +547,7 @@ async def archive_part(part_id: uuid.UUID, user: dict = Depends(require_part_rel
     row = await db.set_part_archived(part_id, True)
     if row is None:
         raise _not_found()
-    return row_to_part(row)
+    return row_to_part(row, user)
 
 
 @router.post("/{part_id}/restore")
@@ -306,4 +559,4 @@ async def restore_part(part_id: uuid.UUID, user: dict = Depends(require_part_rel
         raise _conflict(e)
     if row is None:
         raise _not_found()
-    return row_to_part(row)
+    return row_to_part(row, user)

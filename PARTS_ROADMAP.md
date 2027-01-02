@@ -258,10 +258,35 @@ Confirm and main return the `GET /parts/{id}` shape, which adds `files` (confirm
 
 ---
 
+## Phase 2C: Designed by and Made by
+
+Every part has two people: its designer and its maker. Either can be nobody, and one person can be both.
+
+### Schema
+- `parts.designer_id` and `parts.maker_id`: FK users, ON DELETE SET NULL. Migration 23 makes each part's creator its designer.
+- `part_contributors`: helpers with the making. The first one takes over if the maker leaves.
+- `part_handoffs`: one row per change of either person: `role`, `from_user`, `to_user`, `by_user`, `note`, `created_at`. `_hand_over` in `db/parts.py` is the only code that changes them.
+- `part_notes`: questions and answers, built like `task_notes`.
+
+### Rules
+- Nobody is asked who they are. Creating a part makes you its designer. A first drawing does too, if there is none. Starting a part makes you its maker, if there is none.
+- Any member (`tasks.participate` and `parts.view`) may claim, take over, hand on, set free or help, whoever has the part. On an installed part this needs `parts.release`.
+- Being on a part gives no rights over its stage or count.
+- A handoff sends the person it expects to replace, so two people can't both take the same role.
+- A note is pushed to the designer, the maker and everyone who wrote on that part before, never to its author.
+
+### API
+- `POST /parts/{id}/claim` takes the making.
+- `POST /parts/{id}/handoff`: `{role, user_id, expected_user_id, note?}`. A null `user_id` sets the role free.
+- `POST /parts/{id}/contributors` and `DELETE /parts/{id}/contributors/{user_id}`; `me` works.
+- `GET`, `POST /parts/{id}/notes` and `DELETE /parts/{id}/notes/{note_id}`.
+- `GET /parts/people` lists who can be chosen.
+
+---
+
 ## Phase 3: Shop workflow
 
 **Schema**
-- `parts.maker_id`: FK users, ON DELETE SET NULL. Set when a part moves to `making`.
 - `part_problems`: `id`, `part_id`, `reported_by`, `body`, `created_at`, `resolved_by`, `resolved_at`.
 
 **Backend**
@@ -271,8 +296,8 @@ Confirm and main return the `GET /parts/{id}` shape, which adds `files` (confirm
 
 | Event | Who is told |
 | --- | --- |
-| New main drawing while the part is `ready` or `making` | Whoever is on the part, worded as "stop and check" |
-| Problem reported | Whoever uploaded the main drawing, or the part's creator |
+| New main drawing while the part is `ready` or `making` | The maker and helpers, worded as "stop and check" |
+| Problem reported | The designer |
 
 - Notify once per upload, not once per file.
 

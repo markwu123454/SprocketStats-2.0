@@ -31,7 +31,7 @@ import PartsPage from "./PartsPage"
 
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "Drivetrain", material: "6061", process: "mill",
-    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-10-03T12:00:00Z", updated_at: "2026-10-03T12:00:00Z", ...over,
 })
 const plate = part()
@@ -93,6 +93,7 @@ beforeEach(() => {
     mocks.fetchPart.mockResolvedValue({ ...plate, tasks: [] })
     mocks.confirmDialog.mockResolvedValue(true)
     store = createBootstrapLatest()
+    localStorage.clear()
     host = document.body.appendChild(document.createElement("div"))
     root = createRoot(host)
 })
@@ -471,5 +472,77 @@ describe("create, edit, archive", () => {
         expect(row("Old bracket")).toBeTruthy()
         expect(row("Gearbox plate")).toBeUndefined()
         expect(store.get("parts")).toEqual([plate, spacer])
+    })
+})
+
+describe("sorting", () => {
+    const names = () => [...document.querySelectorAll("li[data-part-id]")].map(li => li.querySelector("button span span")!.textContent)
+    const headings = () => [...document.querySelectorAll("li h2")].map(h => h.textContent)
+    const sortBy = async (label: string) => {
+        await act(async () => buttons().find(b => nameOf(b).startsWith("Sort: "))!.click())
+        await choose(`Sort: ${label}`)
+    }
+
+    it("starts at Newest, and remembers the choice", async () => {
+        await renderPage()
+        expect(names()).toEqual(["Gearbox plate", "Spacer"])
+        expect(button("Sort: Newest")).toBeTruthy()
+        await sortBy("Stage")
+        expect(names()).toEqual(["Spacer", "Gearbox plate"])
+        expect(headings()).toEqual(["In design1", "Making1"])
+
+        act(() => root.unmount())
+        root = createRoot(host)
+        await renderPage()
+        expect(button("Sort: Stage")).toBeTruthy()
+        expect(names()).toEqual(["Spacer", "Gearbox plate"])
+    })
+
+    it("takes a stored value it doesn't know as Newest", async () => {
+        localStorage.setItem("parts-sort", "priority")
+        await renderPage()
+        expect(button("Sort: Newest")).toBeTruthy()
+        expect(headings()).toEqual([])
+    })
+
+    it("works with search and never counts as a filter", async () => {
+        await renderPage()
+        await sortBy("Subsystem")
+        expect(headings()).toEqual(["Drivetrain1", "General1"])
+        expect(button("Filter")).toBeTruthy()
+        await type(document.querySelector<HTMLInputElement>("input[type=search]")!, "spac")
+        expect(headings()).toEqual(["General1"])
+        expect(names()).toEqual(["Spacer"])
+    })
+
+    it("keeps the open part open when it moves to another group", async () => {
+        mocks.progressPart.mockResolvedValue({ ...spacer, stage: "ready" })
+        await renderPage()
+        await sortBy("Stage")
+        await openRow("Spacer")
+        await click("Mark ready to make")
+        expect(headings()).toEqual(["Ready to make1", "Making1"])
+        expect(panel()?.querySelector("h2")?.textContent).toBe("Spacer")
+        expect(search).toContain("part=p2")
+    })
+
+    it("sorts the archived list too", async () => {
+        const old = (id: string, name: string) => part({ id, name, archived_at: "2026-11-01T00:00:00Z" })
+        mocks.fetchParts.mockImplementation(async (archived?: boolean) => archived ? [old("a", "Plate 10"), old("b", "Plate 2")] : [plate])
+        localStorage.setItem("parts-sort", "name")
+        await renderPage()
+        await click("Filter")
+        await act(async () => document.querySelector<HTMLInputElement>("input[type=checkbox]")!.click())
+        expect(names()).toEqual(["Plate 2", "Plate 10"])
+    })
+
+    it("is one button on a phone, named for the sort in use", async () => {
+        width(340)
+        await renderPage()
+        await click("Sort: Newest")
+        expect(options()).toEqual(["Newest", "Recently changed", "Name", "Part number", "Stage", "Subsystem", "Process"])
+        await choose("Name")
+        expect(button("Sort: Name")).toBeTruthy()
+        expect(localStorage.getItem("parts-sort")).toBe("name")
     })
 })
