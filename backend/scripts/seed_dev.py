@@ -16,6 +16,7 @@ example.com, so they can never sign in with Google; use the dev sign-in):
 * about 40 tasks in every status, with contributors and notes
 * two dozen parts in every stage and process (two archived), several linked to
   those tasks
+* fifteen inventory items: some running low, one on order, one out, one holding a part's spares
 * three in-app notifications with responses, and two push messages with
   delivery logs
 * check-ins on the rosters of two events
@@ -131,6 +132,32 @@ TASK_PARTS = {
     "Export drawings for the gearbox plates": ["Gearbox plate", "Gearbox standoff", "Encoder mount"],
 }
 
+# (name, quantity, location, low_at, link, note, spare_of, on_order, added_by). The
+# quantity is what is there now; a few get some history below.
+INVENTORY = [
+    ("608 bearing", 14, "Bin A1", 8, "https://example.com/608-bearing", None, None, False, "manufacturing-lead"),
+    ("Flanged hex bearing, 1/2in", 3, "Bin A2", 10, "https://example.com/hex-bearing", None, None, False, "cad-lead"),
+    ("1/4-20 x 3/4in button head screws", 120, "Bolt wall, row 2", 50, None, None, None, False, "manufacturing-1"),
+    ("10-32 nylock nuts", 18, "Bolt wall, row 3", 40, None, None, None, False, "manufacturing-1"),
+    ("M3 x 10 screws", 64, "Bolt wall, row 5", 20, None, "For the encoders and small boards", None, False, "cad-1"),
+    ("3/16in rivets", 35, "Bolt wall, row 6", 100, "https://example.com/rivets", None, None, True, "captain"),
+    ("Brushless motor", 0, "Electronics cabinet", 1, "https://example.com/motor", None, None, False, "captain"),
+    ("Motor controller", 4, "Electronics cabinet", 2, None, "Check the firmware before installing", None, False, "mentor-1"),
+    ("12V battery", 6, "Charging cart", 4, None, None, None, False, "mentor-1"),
+    ("1/2in hex shaft, 3 ft", 5, "Stock rack", 2, "https://example.com/hex-shaft", None, None, False, "manufacturing-lead"),
+    ("2x1 aluminum tube, 6 ft", 2, "Stock rack", 3, None, "0.0625 wall", None, False, "manufacturing-lead"),
+    ("1/4in polycarbonate, 2x4 ft", 3, "Stock rack", 1, None, None, None, False, "manufacturing-2"),
+    ("PETG filament, 1 kg", 2, "Printer shelf", 1, None, None, None, False, "cad-2"),
+    ("Zip ties, 8in", 200, "Pit cart", None, None, None, None, False, "manufacturing-3"),
+    ("Axle spacer", 5, "Spares tote", None, None, None, "Axle spacer", False, "manufacturing-1"),
+]
+# Name -> the changes that led to its quantity, oldest first.
+INVENTORY_HISTORY = {
+    "608 bearing": [20, -4, -2],
+    "10-32 nylock nuts": [60, -30, -12],
+    "Brushless motor": [2, -1, -1],
+}
+
 
 def member(uid, first, last, role, *, grade=None, year=None, approved=True, banned=False,
            onboarded=True, kiosk=None, first_team=None):
@@ -197,6 +224,7 @@ async def remove(conn) -> None:
     await conn.execute("DELETE FROM push_messages WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM push_delivery_logs WHERE user_id LIKE $1", seed)
     await conn.execute("DELETE FROM tasks WHERE created_by LIKE $1", seed)
+    await conn.execute("DELETE FROM inventory_items WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM parts WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM attendance WHERE user_id LIKE $1", seed)
     await conn.execute("DELETE FROM meeting_hours WHERE created_by LIKE $1", seed)
@@ -377,6 +405,33 @@ async def insert_parts(conn) -> int:
     return len(ids)
 
 
+async def insert_inventory(conn) -> int:
+    now = datetime.now(TZ)
+    for name, quantity, location, low_at, link, note, spare_of, on_order, adder in INVENTORY:
+        history = INVENTORY_HISTORY.get(name, [quantity] if quantity else [])
+        assert sum(history) == quantity, name
+        item_id = await conn.fetchval(
+            """
+            INSERT INTO inventory_items (name, quantity, location, low_at, link, note, part_id,
+                                         ordered_at, ordered_by, created_by, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6,
+                    (SELECT id FROM parts WHERE name = $7 AND created_by LIKE $8 AND archived_at IS NULL),
+                    $9, $10, $11, $12, $12) RETURNING id
+            """,
+            name, quantity, location, low_at, link, note, spare_of, PREFIX + "%",
+            now - timedelta(days=2) if on_order else None, PREFIX + "manufacturing-lead" if on_order else None,
+            PREFIX + adder, now - timedelta(days=len(history) + 3),
+        )
+        left = 0
+        for age, delta in enumerate(history):
+            left += delta
+            await conn.execute(
+                "INSERT INTO inventory_changes (item_id, delta, quantity_after, by_user, created_at) "
+                "VALUES ($1, $2, $3, $4, $5)",
+                item_id, delta, left, PREFIX + adder, now - timedelta(days=len(history) - age))
+    return len(INVENTORY)
+
+
 async def insert_notifications(conn, people) -> None:
     captain = PREFIX + "captain"
     onboarded = [p for p in people if p["onboarded"]]
@@ -462,6 +517,7 @@ async def main() -> None:
                 await insert_meetings(conn, people)
                 tasks = await insert_tasks(conn, people)
                 parts = await insert_parts(conn)
+                items = await insert_inventory(conn)
                 await insert_notifications(conn, people)
                 events = await insert_rosters(conn, people)
             summary = await conn.fetchrow(
@@ -472,7 +528,7 @@ async def main() -> None:
                        (SELECT count(*) FROM meeting_absences WHERE user_id LIKE $1) AS absences
                 """, PREFIX + "%")
         print(f"Seeded {summary['members']} members, {summary['meetings']} meetings, {summary['checkins']} check-ins, "
-              f"{summary['absences']} absences, {tasks} tasks, {parts} parts, 3 notifications, 2 pushes, rosters on {', '.join(events)}.")
+              f"{summary['absences']} absences, {tasks} tasks, {parts} parts, {items} inventory items, 3 notifications, 2 pushes, rosters on {', '.join(events)}.")
         print("Banned: seed-programming-1, seed-scouting-lead. Remove it all with --remove.")
     finally:
         await close_pool()

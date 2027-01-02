@@ -52,8 +52,10 @@ _SELECT_PART = """
            p.archived_at, p.created_at, p.updated_at,
            CASE WHEN c.banned_at IS NULL THEN c.display_name END AS created_by_name,
            (SELECT count(*) FROM task_parts l WHERE l.part_id = p.id) AS task_count,
-           d.id AS drawing_id, d.filename AS drawing_filename, d.created_at AS drawing_created_at
+           d.id AS drawing_id, d.filename AS drawing_filename, d.created_at AS drawing_created_at,
+           s.id AS inventory_id, s.quantity AS inventory_quantity
     FROM parts p
+    LEFT JOIN inventory_items s ON s.part_id = p.id AND s.archived_at IS NULL
     LEFT JOIN users c ON c.id = p.created_by
     -- The drawing: the main PDF (see db.part_files).
     LEFT JOIN LATERAL (

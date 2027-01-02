@@ -148,6 +148,11 @@ def row_to_part(r) -> dict:
             "filename": d["drawing_filename"],
             "created_at": d["drawing_created_at"].isoformat(),
         } if drawing_id else None,
+        # Its spares on the shelf, if it has an item for them.
+        "inventory": {
+            "id": str(d["inventory_id"]),
+            "quantity": d["inventory_quantity"],
+        } if d.get("inventory_id") else None,
         "archived_at": d["archived_at"].isoformat() if d["archived_at"] else None,
         "created_at": d["created_at"].isoformat(),
         "updated_at": d["updated_at"].isoformat(),

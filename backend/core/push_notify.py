@@ -249,6 +249,31 @@ async def absence_push(meeting, absentee: dict) -> OutboxPush | None:
     )
 
 
+# ── Inventory ──────────────────────────────────────────────────────────────────
+
+_LOW_STOCK_ROLES = ["manufacturing_lead", "operations_lead"]
+
+
+async def low_stock_push(actor_id: str):
+    """Who hears that something ran low, as a builder of that push from
+    ``(item_id, name, left)``, which are only known once the count is made.
+    Never the person counting; None when there is nobody to tell.
+    """
+    if not VAPID_PRIVATE_KEY:
+        return None
+    recipient_ids = await db.list_absence_viewer_ids(_LOW_STOCK_ROLES, actor_id)
+    if not recipient_ids:
+        return None
+
+    def build(item_id: str, name: str, left: int) -> OutboxPush:
+        return OutboxPush(
+            "low_stock", "Running low", f"{name}, {left} left", "/parts?view=inventory",
+            f"low-stock-{item_id}", datetime.now(timezone.utc) + PUSH_EXPIRY, recipient_ids,
+        )
+
+    return build
+
+
 # ── Reminders ──────────────────────────────────────────────────────────────────
 
 def _short_date(d: date) -> str:
