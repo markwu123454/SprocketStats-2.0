@@ -201,45 +201,48 @@ export default function DashboardPage() {
         )
 
     return (
-        <div className="px-4 md:px-6 py-8 flex flex-col gap-8">
+        <div className="px-4 md:px-6 py-6 flex flex-col gap-6">
             {/* Header */}
             <div className="flex items-center gap-4">
-                <Avatar name={user.name} picture={user.picture} size={48} className="ring-2" />
+                <Avatar name={user.name} picture={user.picture} size={48} className="ring-2 max-md:hidden" />
                 {/* The greeting, not the page title: that's "Dashboard" in the top bar. */}
                 <p className="flex-1 min-w-0 text-2xl font-bold theme-text">
                     Welcome back, {user.display_name}
                 </p>
-                {canScan && (
+                <div className="shrink-0 flex items-center gap-2">
+                    {canScan && (
+                        <button
+                            type="button"
+                            onClick={() => setShowScanner(true)}
+                            aria-label="Open check-in scanner"
+                            className={`shrink-0 size-11 flex items-center justify-center rounded-xl border theme-border theme-button-bg theme-text-contrast ${focusRing}`}
+                        >
+                            <ScanLine size={22} aria-hidden="true" />
+                        </button>
+                    )}
                     <button
                         type="button"
-                        onClick={() => setShowScanner(true)}
-                        aria-label="Open check-in scanner"
+                        onClick={() => setShowCode(true)}
+                        aria-label="Show my code"
                         className={`shrink-0 size-11 flex items-center justify-center rounded-xl border theme-border theme-button-bg theme-text-contrast ${focusRing}`}
                     >
-                        <ScanLine size={22} aria-hidden="true" />
+                        <QrCode size={22} aria-hidden="true" />
                     </button>
-                )}
-                <button
-                    type="button"
-                    onClick={() => setShowCode(true)}
-                    aria-label="Show my code"
-                    className={`shrink-0 size-11 flex items-center justify-center rounded-xl border theme-border theme-button-bg theme-text-contrast ${focusRing}`}
-                >
-                    <QrCode size={22} aria-hidden="true" />
-                </button>
+                </div>
             </div>
             {showCode && <MyCodeDialog onClose={() => setShowCode(false)} />}
             {showScanner && <ScannerDialog onClose={() => setShowScanner(false)} />}
 
-            {/* Active event card -- only rendered when an event is currently happening,
-                or its check-in has opened ahead of it. There is no separate
-                "upcoming event" card by design. */}
-            {active && canViewEventDetails && (
-                <ActiveEventCard active={active} hasHub={hasHub} eventKey={key} seed={seeded} userId={user.id} />
-            )}
+            {/* As many 20rem-or-wider columns as fit, so wide screens get more cards per row.
+                An open check-in form is tall, so the cards beside it keep their own height. */}
+            <div className="grid has-[[data-checkin-form]]:items-start grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
+                {/* Active event card -- only rendered when an event is currently happening,
+                    or its check-in has opened ahead of it. There is no separate
+                    "upcoming event" card by design. */}
+                {active && canViewEventDetails && (
+                    <ActiveEventCard active={active} hasHub={hasHub} eventKey={key} seed={seeded} userId={user.id} />
+                )}
 
-            {/* As many 20rem-or-wider columns as fit, so wide screens get more cards per row. */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
                 {/* This week's meeting */}
                 <SlideLink to="/meetings" className={`rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm transition-opacity hover:opacity-90 ${focusRing}`} style={cardStyle}>
                     <div className="flex items-center justify-between">
@@ -253,25 +256,25 @@ export default function DashboardPage() {
                             <Skeleton className="h-4 w-1/2" />
                         </>
                     ) : current ? (
-                        <>
+                        <div className="flex flex-col gap-1">
                             <p className="text-lg font-semibold theme-text">Meeting in progress</p>
                             <p className="text-sm theme-subtext-color">Ends at {formatClockTime(current.end_time)}</p>
                             {current.meeting_purpose && (
                                 <p className="text-sm theme-text opacity-80">{current.meeting_purpose}</p>
                             )}
-                        </>
+                        </div>
                     ) : next ? (
-                        <>
+                        <div className="flex flex-col gap-1">
                             <p className="text-lg font-semibold theme-text">{formatMeetingDay(next.start_time)}, {formatClockTime(next.start_time)} – {formatClockTime(next.end_time)}</p>
                             <p className="text-sm theme-subtext-color">
                                 {next.meeting_purpose}
                             </p>
-                        </>
+                        </div>
                     ) : (
-                        <>
+                        <div className="flex flex-col gap-1">
                             <p className="text-lg font-semibold theme-text">No meetings left</p>
                             <p className="text-sm theme-subtext-color">Nothing else scheduled this week.</p>
-                        </>
+                        </div>
                     )}
                     {myAbsence && (
                         <p className="flex items-center gap-1.5 text-sm font-semibold theme-text-contrast">
@@ -295,19 +298,21 @@ export default function DashboardPage() {
                         </>
                     ) : (
                         <>
-                            <p className="flex items-center gap-2 text-lg font-semibold theme-text">
-                                <span className="inline-block size-2.5 rounded-full" aria-hidden="true"
-                                    style={{ background: openEntry ? "#22c55e" : "#9ca3af" }} />
-                                {openEntry ? "Checked in" : "Checked out"}
-                            </p>
-                            <p className="text-sm theme-subtext-color">
-                                {openEntry
-                                    // Open entries are at most 12 hours old, so the time alone is enough.
-                                    ? `Since ${formatClockTime(openEntry.checkin_time)}`
-                                    : lastCheckout
-                                        ? `Last checked out ${formatCheckoutDay(lastCheckout)} at ${formatClockTime(lastCheckout)}`
-                                        : "Check in at a kiosk when you arrive."}
-                            </p>
+                            <div className="flex flex-col gap-1">
+                                <p className="flex items-center gap-2 text-lg font-semibold theme-text">
+                                    <span className="inline-block size-2.5 rounded-full" aria-hidden="true"
+                                        style={{ background: openEntry ? "#22c55e" : "#9ca3af" }} />
+                                    {openEntry ? "Checked in" : "Checked out"}
+                                </p>
+                                <p className="text-sm theme-subtext-color">
+                                    {openEntry
+                                        // Open entries are at most 12 hours old, so the time alone is enough.
+                                        ? `Since ${formatClockTime(openEntry.checkin_time)}`
+                                        : lastCheckout
+                                            ? `Last checked out ${formatCheckoutDay(lastCheckout)} at ${formatClockTime(lastCheckout)}`
+                                            : "Check in at a kiosk when you arrive."}
+                                </p>
+                            </div>
                             {openEntry && (
                                 <>
                                     <Button variant="outlined" className="mt-auto self-start" onClick={checkOut} disabled={checkingOut || offline}>
@@ -354,10 +359,10 @@ export default function DashboardPage() {
                                 <Skeleton className="h-9 w-full" />
                             </div>
                         ) : myTasks.length === 0 ? (
-                            <>
+                            <div className="flex flex-col gap-1">
                                 <p className="text-lg font-semibold theme-text">No tasks assigned</p>
                                 <p className="text-sm theme-subtext-color">You're all caught up.</p>
-                            </>
+                            </div>
                         ) : (
                             <>
                                 <div className="flex flex-col gap-2.5">
@@ -402,10 +407,10 @@ export default function DashboardPage() {
                                 <SlideLink
                                     to="/tasks"
                                     state={{ bucket: "all", who: "me" } satisfies TasksPageState}
-                                    className="text-sm theme-text-contrast hover:underline flex items-center gap-1 self-start"
+                                    className={`mt-auto self-start flex items-center gap-1 rounded-lg text-sm font-semibold theme-text-contrast hover:underline ${focusRing}`}
                                 >
                                     {myTasks.length > 5 ? `View all (${myTasks.length})` : "Open tasks"}
-                                    <ChevronRight size={14} />
+                                    <ChevronRight size={16} aria-hidden="true" />
                                 </SlideLink>
                             </>
                         )}
