@@ -1,3 +1,4 @@
+import OpenDrawing from "@/components/parts/OpenDrawing"
 import { STAGE_LABEL, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
 import { focusRing, typeBadge } from "@/lib/uiClasses"
 
@@ -15,11 +16,10 @@ export default function PartCard({ part, selected, onOpen }: {
     const line = partLine(part)
     const count = madeCount(part)
     return (
-        <li data-part-id={part.id}>
+        <li data-part-id={part.id} className="flex items-center" style={{ background: selected ? "var(--ag-grid-selected-bg)" : undefined, opacity: part.archived_at ? 0.7 : 1 }}>
             {/* Phones: stage and count go under the name rather than squeezing it. */}
             <button type="button" onClick={onOpen} aria-expanded={selected}
-                className={`w-full min-h-14 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-2 text-left cursor-pointer hover:bg-(--ag-grid-hover-bg) focus-visible:ring-inset ${focusRing}`}
-                style={{ background: selected ? "var(--ag-grid-selected-bg)" : undefined, opacity: part.archived_at ? 0.7 : 1 }}>
+                className={`flex-1 min-w-0 min-h-14 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-2 text-left cursor-pointer hover:bg-(--ag-grid-hover-bg) focus-visible:ring-inset ${focusRing}`}>
                 <span className="flex-1 min-w-0 flex flex-col gap-0.5">
                     <span className="text-sm font-semibold leading-snug line-clamp-2 break-words theme-h1-color">{part.name}</span>
                     {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
@@ -29,6 +29,11 @@ export default function PartCard({ part, selected, onOpen }: {
                     {count && <span className="text-xs theme-subtext-color whitespace-nowrap">{count}</span>}
                 </span>
             </button>
+            {/* Left of the row on phones, clear of the floating button. */}
+            <OpenDrawing part={part} className="order-first ml-3 sm:order-none sm:ml-0 sm:mr-3" />
+            {/* Holds the place when other rows have a drawing, so names and stages line up. */}
+            <span aria-hidden="true"
+                className="hidden [ul:has([data-drawing])_li:not(:has([data-drawing]))_&]:block w-16 shrink-0 order-first ml-3 sm:order-none sm:ml-0 sm:mr-3" />
         </li>
     )
 }

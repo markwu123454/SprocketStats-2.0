@@ -1,16 +1,21 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
-import { AlertCircle, ChevronDown, ChevronRight } from "lucide-react"
+import { AlertCircle, ChevronDown, ChevronRight, Upload, X } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
 import AreaInput from "@/components/tasks/AreaInput"
+import FileButton from "@/components/parts/FileButton"
+import FileIcon from "@/components/parts/FileIcon"
+import { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import { PROCESS_LABEL, createPart, updatePart, type CreatePartInput, type Part, type PartProcess, type UpdatePartInput } from "@/lib/partsApi"
 import { failMessage } from "@/lib/taskFormat"
 import { useDiscardGuard, useIsDirty } from "@/lib/useDiscardGuard"
 import type { PartBoard } from "@/lib/usePartBoard"
+import { useFileDrop } from "@/lib/useFileDrop"
+import { addUploads, fileKind, fileProblem, usePartsConfig } from "@/lib/usePartUploads"
 import { fieldErrorClass, fieldLabelClass, focusRing, inputClass } from "@/lib/uiClasses"
 
 const PROCESS_OPTIONS = [
@@ -32,9 +37,11 @@ export interface PartFormSheetProps {
     /** Starts the name, e.g. with what was searched for. */
     initialName?: string
     onCreated?: (part: Part) => void
+    /** Offers adding many parts' drawings from files instead. */
+    onUploadDrawings?: (files: File[]) => void
 }
 
-export default function PartFormSheet({ mode, part, board, onClose, initialName = "", onCreated }: PartFormSheetProps) {
+export default function PartFormSheet({ mode, part, board, onClose, initialName = "", onCreated, onUploadDrawings }: PartFormSheetProps) {
     const formId = useId()
     const id = useId()
     const nameRef = useRef<HTMLInputElement>(null)
@@ -51,7 +58,14 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
     const [submitting, setSubmitting] = useState(false)
     const [checked, setChecked] = useState(false)
     const [saveError, setSaveError] = useState<string | null>(null)
-    const dirty = useIsDirty({ name, number, qty, subsystem, process, material, notes })
+    // Drawings for a new part, sent once there's a part to hold them.
+    const [files, setFiles] = useState<File[]>([])
+    const config = usePartsConfig()
+    const takesFiles = mode === "create" && !board.offline && !!config?.uploads_enabled
+    const addFiles = (chosen: File[]) => setFiles(have => [...have, ...chosen])
+    const fields = useRef<HTMLFormElement>(null)
+    const dragging = useFileDrop(takesFiles ? addFiles : null, fields)
+    const dirty = useIsDirty({ name, number, qty, subsystem, process, material, notes, files: files.length })
     const confirmDiscard = useDiscardGuard(dirty)
 
     const nameError = checked && !name.trim() ? "Give the part a name." : null
@@ -93,6 +107,9 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
                 const input: CreatePartInput = values()
                 const created = await createPart(input)
                 board.applyPart(created)
+                // The ones the form marked as unusable stay behind.
+                const usable = config ? files.filter(file => !fileProblem(file, config.max_file_bytes)) : []
+                if (usable.length > 0) addUploads(usable.map(file => ({ file, partId: created.id })), config!.max_file_bytes)
                 onCreated?.(created)
             } else if (part) {
                 // Only what changed, so an edit doesn't undo someone else's to another field.
@@ -132,12 +149,36 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
                 </>
             }
         >
-            <form id={formId} noValidate onSubmit={e => void handleSubmit(e)} className="flex flex-col gap-4">
+            <form ref={fields} id={formId} noValidate onSubmit={e => void handleSubmit(e)} className="flex flex-col gap-4">
                 <Field label="Name" htmlFor={`${id}-name`}>
                     <input id={`${id}-name`} ref={nameRef} value={name} onChange={e => setName(e.target.value)} maxLength={200}
                         autoFocus={mode === "create"} {...invalid(nameError, `${id}-name-error`)} className={`${inputClass} w-full`} />
                     {error(nameError, `${id}-name-error`)}
                 </Field>
+
+                {takesFiles && (
+                    <div className={`flex flex-col gap-1 ${dragging ? "rounded-lg outline-2 outline-dashed outline-offset-4 outline-[var(--theme-text-contrast)]" : ""}`}>
+                        {files.length > 0 && (
+                            <ul aria-label="Drawings" className="divide-y divide-[var(--theme-border)]">
+                                {files.map((file, i) => (
+                                    <li key={i} className="flex items-center gap-3 min-h-12">
+                                        <FileIcon kind={fileKind(file.name)} />
+                                        <span className="flex-1 min-w-0 flex flex-col">
+                                            <span className="text-sm theme-text-contrast wrap-anywhere">{file.name}</span>
+                                            {error(fileProblem(file, config!.max_file_bytes), `${id}-file-${i}-error`)}
+                                        </span>
+                                        <Button variant="icon" aria-label={`Remove ${file.name}`} className="shrink-0 -mr-2" onClick={() => setFiles(have => have.filter((_, at) => at !== i))}>
+                                            <X size={16} aria-hidden="true" />
+                                        </Button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <FileButton onFiles={addFiles} className="w-full">
+                            <Upload size={16} aria-hidden="true" />Add drawing <span className="font-normal theme-subtext-color">(optional)</span>
+                        </FileButton>
+                    </div>
+                )}
 
                 {mode === "create" && (
                     <button type="button" aria-expanded={more} onClick={() => setMore(v => !v)}
@@ -173,6 +214,14 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
                             <textarea id={`${id}-notes`} value={notes} onChange={e => setNotes(e.target.value)} maxLength={5000} rows={4} className={`${inputClass} w-full`} />
                         </Field>
                     </>
+                )}
+
+                {/* Only while nothing is typed: it leaves this form. */}
+                {onUploadDrawings && !dirty && (
+                    <UploadDrawingsButton quiet className="self-center" onFiles={chosen => {
+                        onClose()
+                        onUploadDrawings(chosen)
+                    }} />
                 )}
             </form>
         </Sheet>

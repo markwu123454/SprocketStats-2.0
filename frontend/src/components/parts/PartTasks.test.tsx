@@ -43,7 +43,7 @@ const task = (over: Partial<Task> = {}): Task => ({
 })
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: null, name: "Gearbox plate", season: 2027, subsystem: "General", material: null, process: null,
-    notes: null, qty_needed: 1, qty_made: 1, stage: "made", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 1, qty_made: 1, stage: "made", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-03-01T00:00:00+00:00", updated_at: "2026-03-01T00:00:00+00:00",
     ...over,
 })

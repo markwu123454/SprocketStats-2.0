@@ -8,6 +8,7 @@ import EmptyState from "@/components/ui/EmptyState"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Skeleton from "@/components/ui/Skeleton"
+import PartBatch, { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
 import PartFormSheet from "@/components/parts/PartFormSheet"
@@ -16,6 +17,7 @@ import {
     NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
+import { useBatchUpload } from "@/lib/useBatchUpload"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
@@ -43,6 +45,7 @@ export default function PartsPage() {
     const { loading, loadError, actionError, setActionError, find, applyPart } = board
     const isMobile = useIsMobile()
     const wide = useWindowWidth() >= SIDE_PANEL_MIN
+    const upload = useBatchUpload(board)
 
     const [filters, setFilters] = useState<PartFilters>(NO_FILTERS)
     const set = (patch: Partial<PartFilters>) => setFilters(f => ({ ...f, ...patch }))
@@ -155,6 +158,9 @@ export default function PartsPage() {
                     <span className="hidden sm:inline">Filter</span>
                     {activeFilters > 0 && <span className="text-xs font-bold">{activeFilters}</span>}
                 </button>
+
+                {/* On a phone this row is full, so it's in the New part sheet. */}
+                {!isMobile && upload && <UploadDrawingsButton onFiles={upload} className="ml-auto" />}
             </div>
 
             {filtersOpen && (
@@ -188,6 +194,8 @@ export default function PartsPage() {
                     </Notice>
                 </div>
             )}
+
+            <PartBatch board={board} upload={upload} openId={openPart?.id ?? null} />
 
             <div className="flex items-start gap-5">
                 <div className="flex-1 min-w-0">
@@ -237,7 +245,7 @@ export default function PartsPage() {
                     <Plus size={21} />
                 </Button>
             )}
-            {creating && <PartFormSheet mode="create" board={board} onClose={() => setCreating(false)} />}
+            {creating && <PartFormSheet mode="create" board={board} onClose={() => setCreating(false)} onUploadDrawings={isMobile && upload ? upload : undefined} />}
             {panel && editingId === panel.id && <PartFormSheet mode="edit" part={panel} board={board} onClose={() => setEditingId(null)} />}
         </div>
     )

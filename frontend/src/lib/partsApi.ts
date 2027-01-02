@@ -40,13 +40,45 @@ export interface Part {
     created_by: string | null
     created_by_name: string | null
     task_count: number
+    /** The main PDF, or null. */
+    drawing: { id: string; filename: string; created_at: string } | null
     archived_at: string | null
     created_at: string
     updated_at: string
 }
 
+export type FileKind = "pdf" | "dxf" | "step"
+
+export interface PartFile {
+    id: string
+    kind: FileKind
+    filename: string
+    size_bytes: number
+    /** The one of its kind that counts. */
+    main: boolean
+    uploaded_by_name: string | null
+    created_at: string
+}
+
+/** What GET /parts/{id} adds to a part. */
 export interface PartWithTasks extends Part {
     tasks: { id: string; title: string; status: TaskStatus }[]
+    /** The one made main last comes first. */
+    files: PartFile[]
+}
+
+export interface PartsConfig {
+    uploads_enabled: boolean
+    max_file_bytes: number
+}
+
+/** Where to send one file's bytes. */
+export interface UploadTicket {
+    file_id: string
+    upload_url: string
+    headers: Record<string, string>
+    /** Seconds the URL works for. */
+    expires_in: number
 }
 
 export interface CreatePartInput {
@@ -151,4 +183,53 @@ export function linkTaskParts(taskId: string, partIds: string[]): Promise<Part[]
 
 export function unlinkTaskPart(taskId: string, partId: string): Promise<void> {
     return apiFetch<void>(`/tasks/${taskId}/parts/${partId}`, { method: "DELETE" })
+}
+
+export function fetchPartsConfig(): Promise<PartsConfig> {
+    return apiFetch<PartsConfig>("/parts/config")
+}
+
+export function createUpload(partId: string, file: { filename: string; size_bytes: number }): Promise<UploadTicket> {
+    return post<UploadTicket>(`/parts/${partId}/files`, file)
+}
+
+/** Has the server check what arrived and make it the main one. Safe to repeat. */
+export function confirmUpload(fileId: string): Promise<PartWithTasks> {
+    return post<PartWithTasks>(`/parts/files/${fileId}/confirm`)
+}
+
+export function makeMainFile(fileId: string): Promise<PartWithTasks> {
+    return post<PartWithTasks>(`/parts/files/${fileId}/main`)
+}
+
+export function deletePartFile(fileId: string): Promise<void> {
+    return apiFetch<void>(`/parts/files/${fileId}`, { method: "DELETE" })
+}
+
+/** A plain link: the server redirects to a short-lived address. */
+export function downloadUrl(fileId: string): string {
+    return `${import.meta.env.VITE_BACKEND_URL}/parts/files/${fileId}/download`
+}
+
+/**
+ * Sends a file straight to storage and resolves with the status it answered.
+ * XMLHttpRequest because fetch reports no upload progress, and no credentials:
+ * the URL is its own permission.
+ */
+export function putUpload(
+    url: string, headers: Record<string, string>, body: Blob, onProgress: (fraction: number) => void, signal: AbortSignal,
+): Promise<number> {
+    return new Promise((resolve, reject) => {
+        const failed = () => reject(new Error("The upload didn't get through."))
+        if (signal.aborted) return failed()
+        const xhr = new XMLHttpRequest()
+        xhr.open("PUT", url)
+        for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
+        xhr.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total) }
+        xhr.onload = () => resolve(xhr.status)
+        xhr.onerror = failed
+        xhr.onabort = failed
+        signal.addEventListener("abort", () => xhr.abort(), { once: true })
+        xhr.send(body)
+    })
 }
