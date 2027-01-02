@@ -18,18 +18,26 @@ describe("sorting a task's drawings into parts", () => {
 
     it("makes one part for files that differ only in type or revision", () => {
         expect(grouped(["Arm.pdf", "arm.step"]).groups).toEqual([[null, "Arm", ["Arm.pdf", "arm.step"]]])
-        expect(grouped(["Arm rev 2.pdf"]).groups).toEqual([[null, "Arm", ["Arm rev 2.pdf"]]])
+        expect(grouped(["Arm.pdf", "Arm rev 2.pdf", "Arm_B.pdf"]).groups).toEqual([[null, "Arm", ["Arm.pdf", "Arm rev 2.pdf", "Arm_B.pdf"]]])
     })
 
     it("keeps a left and a right apart", () => {
         expect(grouped(["Bracket_L.pdf", "Bracket_R.pdf", "Bracket_R.step"]).groups).toEqual([
             [null, "Bracket_L", ["Bracket_L.pdf"]], [null, "Bracket_R", ["Bracket_R.pdf", "Bracket_R.step"]],
         ])
+        expect(grouped(["Bracket_L.pdf", "Bracket_R.pdf"], [part("left", "Bracket_L")]).groups).toEqual([
+            ["left", "Bracket_L", ["Bracket_L.pdf"]], [null, "Bracket_R", ["Bracket_R.pdf"]],
+        ])
     })
 
     it("prefers this task's part over another of the same name", () => {
         const mine = part("mine", "Plate"), other = part("other", "Plate")
         expect(grouped(["Plate.pdf"], [mine], [mine, other]).groups).toEqual([["mine", "Plate", ["Plate.pdf"]]])
+    })
+
+    it("takes a whole name elsewhere over a shortened one here", () => {
+        const arm = part("arm", "Arm"), armB = part("arm-b", "Arm B")
+        expect(grouped(["Arm B.pdf"], [arm], [arm, armB]).groups).toEqual([["arm-b", "Arm B", ["Arm B.pdf"]]])
     })
 
     it("doesn't guess between two parts, or make a third", () => {

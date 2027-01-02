@@ -200,7 +200,7 @@ export function useTaskBoard(): TaskBoard {
     // tick firing while the previous one is still in flight, or racing the
     // immediate refresh on tab-visible / claim-collision paths). A ref, not
     // state, since it's a pure in-flight flag with no rendering implication.
-    const pollInFlight = useRef(false)
+    const pollInFlight = useRef<Promise<void> | null>(null)
     const pollAgain = useRef(false)
 
     // Counts the *applied* mutation results (claim, status change,
@@ -220,27 +220,27 @@ export function useTaskBoard(): TaskBoard {
      *  entirely: a transient blip on a background refresh shouldn't replace
      *  a working board with an error, or stomp on an error message the user
      *  hasn't read yet -- the next tick just tries again. */
-    const refreshTasksSilently = useCallback(async () => {
+    const refreshTasksSilently = useCallback(() => {
         // One at a time; a request made meanwhile runs after, so it isn't lost.
-        if (pollInFlight.current) { pollAgain.current = true; return }
-        pollInFlight.current = true
-        try {
-            do {
-                pollAgain.current = false
-                const asked = mutations.current
-                const t = await fetchTasks()
-                if (!mountedRef.current) return
-                // A mutation was applied after this fetch was issued, so this
-                // response would revert it: ask again.
-                if (asked !== mutations.current) { pollAgain.current = true; continue }
-                setTasks(t)
-                stampSeenForNewTasks(t)
-            } while (pollAgain.current)
-        } catch {
-            // Swallowed by design -- see doc comment above.
-        } finally {
-            pollInFlight.current = false
+        if (pollInFlight.current) { pollAgain.current = true; return pollInFlight.current }
+        const run = async () => {
+            try {
+                do {
+                    pollAgain.current = false
+                    const asked = mutations.current
+                    const t = await fetchTasks()
+                    if (!mountedRef.current) return
+                    // A mutation was applied after this fetch was issued, so this
+                    // response would revert it: ask again.
+                    if (asked !== mutations.current) { pollAgain.current = true; continue }
+                    setTasks(t)
+                    stampSeenForNewTasks(t)
+                } while (pollAgain.current)
+            } catch {
+                // Swallowed by design -- see doc comment above.
+            }
         }
+        return pollInFlight.current = run().finally(() => { pollInFlight.current = null })
     }, [stampSeenForNewTasks, setTasks])
 
     // Poll every 30s while the tab is visible, so two people are less likely

@@ -121,7 +121,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     // Any task, whoever made it or is on it.
     const canLink = !offline && can(user.permissions, "tasks.participate") && can(user.permissions, "parts.view")
     const drawings = useTaskDrawings({
-        board: partBoard, onTask: canLink ? shown : null, link, onError: board.setActionError,
+        board: partBoard, taskTitle: task.title, onTask: canLink ? shown : null, link, onError: board.setActionError,
         make: async (name, part_number) => {
             const part = await createPart({ name, part_number, ...subsystemFrom(task.area) })
             boardNow.current.applyPart(part)
@@ -129,7 +129,10 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             return part
         },
     })
-    const dragging = useFileDrop(drawings.take, section)
+    // Anywhere on the page while these details are beside it, or on their sheet where they cover it.
+    const overPage = useFileDrop(drawings.take)
+    const overSheet = useFileDrop(drawings.take, section)
+    const dragging = overPage || overSheet
     const summary = offline
         ? (count > 0 ? `${task.parts_made_count} of ${count} made` : null)
         : (total ? `${made} of ${total} made` : null)
@@ -274,7 +277,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             ))}
             {drawings.uploads.length > 0 && (
                 <ul aria-label="Uploads" className="divide-y divide-[var(--theme-border)]">
-                    {drawings.uploads.map(u => <UploadRow key={u.key} item={u} note={shown?.find(p => p.id === u.partId)?.name} />)}
+                    {drawings.uploads.map(u => <UploadRow key={u.key} item={u} note={partBoard.find(u.partId!)?.name} />)}
                 </ul>
             )}
             {drawings.working && <p role="status" className="text-xs theme-subtext-color">Adding drawings</p>}

@@ -30,6 +30,7 @@ vi.mock("@/lib/tasksApi", async original => ({
     createTask: mocks.createTask, updateTask: mocks.updateTask, fetchNotes: mocks.fetchNotes,
 }))
 
+import { BootstrapLatestContext } from "@/contexts/bootstrapContext"
 import TaskCard from "@/components/tasks/TaskCard"
 import TaskDetail from "@/components/tasks/TaskDetail"
 import TaskFormSheet from "@/components/tasks/TaskFormSheet"
@@ -65,7 +66,9 @@ const makeBoard = (over: Partial<TaskBoard> = {}): TaskBoard => ({
 
 let root: Root
 let host: HTMLElement
-const render = async (el: ReactElement) => { await act(async () => root.render(createElement(MemoryRouter, null, el))) }
+// Each test starts with nothing remembered from the one before.
+let store: Map<string, unknown>
+const render = async (el: ReactElement) => { await act(async () => root.render(createElement(BootstrapLatestContext.Provider, { value: store }, createElement(MemoryRouter, null, el)))) }
 const user = () => ({ id: "u1", display_name: "Test", permissions: mocks.perms }) as never
 const detail = (t: Task, board: TaskBoard) => render(createElement(TaskDetail, {
     task: t, board, user: user(), people: [], noteDraft: "", onNoteDraftChange: vi.fn(), onEdit: vi.fn(),
@@ -106,6 +109,7 @@ beforeEach(() => {
     Object.defineProperty(window, "innerWidth", { value: 375, configurable: true })
     window.matchMedia ??= ((query: string) => ({ matches: /max-width|reduce/.test(query), media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
     vi.clearAllMocks()
+    store = new Map()
     mocks.perms = ALL
     mocks.offline = false
     mocks.fetchNotes.mockResolvedValue([])
@@ -467,10 +471,58 @@ describe("drawings on a task", () => {
         expect(board.setActionError).toHaveBeenLastCalledWith("Spacer.sldprt: Not a PDF, DXF or STEP file.")
     })
 
-    it("offers no upload without parts.edit", async () => {
-        mocks.perms = { ...ALL, parts: { view: true, edit: false, make: true, release: false } }
+    it.each([
+        ["parts.edit", () => { mocks.perms = { ...ALL, parts: { view: true, edit: false, make: true, release: false } } }],
+        ["tasks.participate", () => { mocks.perms = { ...ALL, tasks: { view: true, participate: false } } }],
+        // Then a name can't be known to be new.
+        ["the parts list", () => mocks.fetchParts.mockRejectedValue(new Error("down"))],
+    ])("offers no upload without %s", async (_, lose) => {
+        lose()
         await detail(task(), makeBoard())
         expect(document.querySelector("input[type=file]")).toBeNull()
+    })
+
+    it("links a part that was made elsewhere, without making another", async () => {
+        mocks.linkTaskParts.mockResolvedValue([plate])
+        await detail(task(), makeBoard())
+        await upload("Gearbox plate_B.pdf")
+        expect(mocks.createPart).not.toHaveBeenCalled()
+        expect(mocks.linkTaskParts.mock.calls).toEqual([["t1", ["p1"]]])
+    })
+
+    it("keeps a part's failed upload in view when it couldn't be linked either", async () => {
+        mocks.linkTaskParts.mockRejectedValue(new Error(""))
+        mocks.createUpload.mockRejectedValue(new Error(""))
+        const board = makeBoard()
+        await detail(task(), board)
+        await upload("Gearbox plate.pdf")
+        expect(button("Retry Gearbox plate.pdf")).toBeTruthy()
+        expect(board.setActionError).toHaveBeenLastCalledWith(expect.stringContaining("Gearbox plate"))
+    })
+
+    it("keeps one lot's problem when another follows it", async () => {
+        const board = makeBoard()
+        await detail(task(), board)
+        const input = document.querySelector<HTMLInputElement>("input[type=file]")!
+        await act(async () => {
+            for (const name of ["one.txt", "two.txt"]) {
+                Object.defineProperty(input, "files", { value: [new File(["x"], name)], configurable: true })
+                input.dispatchEvent(new Event("change", { bubbles: true }))
+            }
+            await new Promise(r => setTimeout(r, 20))
+        })
+        expect(board.setActionError).toHaveBeenLastCalledWith("one.txt: Not a PDF, DXF or STEP file. two.txt: Not a PDF, DXF or STEP file.")
+    })
+
+    it("takes files dropped anywhere on the page", async () => {
+        mocks.linkTaskParts.mockResolvedValue([plate])
+        await detail(task(), makeBoard())
+        const event = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+            dataTransfer: { types: ["Files"], files: [new File(["%PDF-1.4"], "Gearbox plate.pdf")] },
+        })
+        await act(async () => { document.body.dispatchEvent(event); await new Promise(r => setTimeout(r, 20)) })
+        expect(event.defaultPrevented).toBe(true)
+        expect(mocks.createUpload).toHaveBeenCalledTimes(1)
     })
 
     it("opens a part's drawing from its row", async () => {

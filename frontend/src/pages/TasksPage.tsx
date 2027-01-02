@@ -58,7 +58,8 @@ export default function TasksPage() {
     const wide = windowWidth >= SIDE_PANEL_MIN
 
     // Links can open a task (`taskId`, or `?task=<id>` from a push) or a view: the dashboard's "Your tasks" sends who "me".
-    const linked = useLocation().state as TasksPageState | null
+    const { key: linkKey, state } = useLocation()
+    const linked = state as TasksPageState | null
     const [params, setParams] = useSearchParams()
     const wantedId = params.get("task") ?? linked?.taskId
     const [view, setView] = useState<View>(linked?.who && linked.who !== "me" ? "all" : "mine")
@@ -79,6 +80,7 @@ export default function TasksPage() {
     const openTask = openId ? tasks.find(t => t.id === openId) ?? null : null
     const writable = !board.readOnly && !board.offline
 
+    const clearFilters = () => { setBucket("all"); setQuery(""); setPerson(""); setOverdueOnly(false) }
     function open(task: Task | null) {
         // An error belongs to the details it came from; don't carry it to the next task or the page.
         setActionError(null)
@@ -88,33 +90,36 @@ export default function TasksPage() {
     }
 
     // A linked task opens once the board has loaded, in the All view so no filter hides it.
+    // By navigation, not by task, so a second link to the same one works.
     const linkHandled = useRef<string | null>(null)
     const linkAsked = useRef<string | null>(null)
+    const [linkMissing, setLinkMissing] = useState<string | null>(null)
     useEffect(() => {
-        if (!wantedId) { linkHandled.current = null; return }
-        if (loading || linkHandled.current === wantedId) return
+        if (!wantedId || loading || linkHandled.current === linkKey) return
         const task = tasks.find(t => t.id === wantedId)
-        if (!task) {
+        if (!task && linkMissing !== linkKey) {
             // Newer than the list, when a push was tapped with the page already open.
-            if (linkAsked.current !== wantedId) void board.refreshTasksSilently()
-            linkAsked.current = wantedId
+            if (linkAsked.current === linkKey) return
+            linkAsked.current = linkKey
+            void board.refreshTasksSilently().then(() => setLinkMissing(linkKey))
             return
         }
-        linkHandled.current = wantedId
-        // So closing it and reloading doesn't bring it back, and the next push for it works.
+        linkHandled.current = linkKey
+        // So closing it and reloading doesn't bring it back.
         if (params.has("task")) setParams(prev => {
             const next = new URLSearchParams(prev)
             next.delete("task")
             return next
         }, { replace: true })
+        if (!task) { setActionError("Couldn't find that task. It may have been deleted."); return }
         setView("all")
-        setBucket("all")
+        clearFilters()
         if (task.status === "done") setDoneOpen(true)
         open(task)
         setHighlightId(task.id)
         requestAnimationFrame(() => document.querySelector(`[data-task-id="${task.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link
-    }, [loading, tasks, wantedId])
+    }, [loading, tasks, wantedId, linkKey, linkMissing])
     // Mine is the default, but someone with nothing of their own lands on All once
     // the board loads (unless they've already picked a view).
     const viewPicked = useRef(false)
@@ -193,7 +198,6 @@ export default function TasksPage() {
 
     // Every empty board says what to do next: clear what's hiding tasks, look wider, or add one.
     const filtering = bucket !== "all" || query.trim() !== "" || person !== "" || overdueOnly
-    const clearFilters = () => { setBucket("all"); setQuery(""); setPerson(""); setOverdueOnly(false) }
     const empty = filtering ? (
         <EmptyState variant="screen" title="No tasks match" action={<Button variant="outlined" onClick={clearFilters}>Clear filters</Button>} />
     ) : tasks.length === 0 ? (

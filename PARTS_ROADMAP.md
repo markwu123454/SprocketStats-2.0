@@ -260,7 +260,7 @@ Confirm and main return the `GET /parts/{id}` shape, which adds `files` (confirm
 - "Add drawing" opens the file picker directly and uploads at once, with progress and Retry per file. No form and no confirm step. Creating a part can take a drawing too.
 - Older drawings sit in a collapsed list by date: open, make main, remove.
 - Dropping files on the Parts page uploads every file whose name matches a part number or name at once. Only files that match nothing ask for a part.
-- A task's details have "Upload drawings" and take dropped files. Each goes to the part its name says, this task's own first, and that part is linked. A new name makes a part and links it, without asking. Files that differ only in type or revision are one part. A name two parts share is refused with the reason.
+- A task's details have "Upload drawings" and take dropped files. Each goes to the part its name says, this task's own first, and that part is linked. A new name makes a part and links it, without asking. Files that differ only in type or revision are one part; a left and a right ("_L", "_R") are two, here and on the Parts page. A name two parts share is refused with the reason.
 - Hide all upload UI when `uploads_enabled` is false. Don't cache drawings in the service worker.
 
 **Tests:** name matching, a partly failed batch, retry, replacing and switching the main drawing, permission-gated controls, uploads disabled.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Task } from "@/lib/tasksApi"
 import type { TaskBoard } from "@/lib/useTaskBoard"
@@ -213,25 +213,57 @@ describe("tasks page", () => {
         expect(button("New task")).toBeTruthy()
     })
 
+    let go: NavigateFunction
+    let search = ""
+    const Spy = () => { go = useNavigate(); search = useLocation().search; return null }
     const openAt = async (path: string, board: TaskBoard) => {
-        mocks.board = board
-        await render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(TasksPage)))
-    }
-    it("opens the task a notification links to, whoever has it", async () => {
         Element.prototype.scrollIntoView ??= () => undefined
-        await openAt("/tasks?task=t9", makeBoard({ tasks: [task(), task({ id: "t9", title: "Wire the PDH", assignee_id: "u2" })] }))
+        mocks.board = board
+        await render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(Spy), createElement(TasksPage)))
+    }
+    const theirs = task({ id: "t9", title: "Wire the PDH", assignee_id: "u2" })
+
+    it("opens the task a notification links to, each time it is tapped", async () => {
+        await openAt("/tasks", makeBoard({ tasks: [task(), theirs] }))
+        // The first from a link inside the app, as the dashboard's.
+        await act(async () => go("/tasks", { state: { taskId: "t9" } }))
+        for (let i = 0; i < 2; i++) {
+            expect(dialog().textContent).toContain("Wire the PDH")
+            expect(search).toBe("")
+            await click("Close")
+            // Its closing animation.
+            await act(async () => { await new Promise(r => setTimeout(r, 250)) })
+            expect(dialog()).toBeNull()
+            await act(async () => go("/tasks?task=t9"))
+        }
         expect(dialog().textContent).toContain("Wire the PDH")
     })
 
+    it("leaves a linked task closed when the list refreshes", async () => {
+        const board = makeBoard({ tasks: [task(), theirs] })
+        await openAt("/tasks", board)
+        await act(async () => go("/tasks", { state: { taskId: "t9" } }))
+        await click("Close")
+        await act(async () => { await new Promise(r => setTimeout(r, 250)) })
+        await openAt("/tasks", { ...board, tasks: [task(), theirs] })
+        expect(dialog()).toBeNull()
+    })
+
     it("asks once for a linked task the list doesn't have yet, then opens it", async () => {
-        Element.prototype.scrollIntoView ??= () => undefined
-        const board = makeBoard({ tasks: [task()] })
+        const board = makeBoard({ tasks: [task()], refreshTasksSilently: vi.fn(() => new Promise<void>(() => undefined)) })
         await openAt("/tasks?task=t9", board)
-        expect(document.querySelector("[role=dialog]")).toBeNull()
-        expect(board.refreshTasksSilently).toHaveBeenCalledTimes(1)
-        await openAt("/tasks?task=t9", { ...board, tasks: [task(), task({ id: "t9", title: "Wire the PDH" })] })
+        await openAt("/tasks?task=t9", { ...board, tasks: [task()] })
+        expect(dialog()).toBeNull()
+        await openAt("/tasks?task=t9", { ...board, tasks: [task(), theirs] })
         expect(dialog().textContent).toContain("Wire the PDH")
         expect(board.refreshTasksSilently).toHaveBeenCalledTimes(1)
+    })
+
+    it("says so when a linked task is gone", async () => {
+        const board = makeBoard({ tasks: [task()] })
+        await openAt("/tasks?task=t9", board)
+        expect(board.setActionError).toHaveBeenLastCalledWith("Couldn't find that task. It may have been deleted.")
+        expect(search).toBe("")
     })
 
     it("lets a failed notes load be retried", async () => {

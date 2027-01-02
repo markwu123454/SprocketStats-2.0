@@ -21,8 +21,8 @@ export default function FileButton({ onFiles, ref, compact = false, ...button }:
                     if (files.length > 0) onFiles(files)
                 }} />
             {compact ? (
-                <button ref={ref} type="button" onClick={() => input.current?.click()}
-                    className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>{button.children}</button>
+                <button ref={ref} type="button" disabled={button.disabled} aria-label={button["aria-label"]} onClick={() => input.current?.click()}
+                    className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg) ${button.className ?? ""}`}>{button.children}</button>
             ) : <Button ref={ref} variant="outlined" {...button} onClick={() => input.current?.click()} />}
         </>
     )
