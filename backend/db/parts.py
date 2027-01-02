@@ -104,8 +104,10 @@ _SELECT_PART = """
                 JOIN users u ON u.id = pc.user_id
                 WHERE pc.part_id = p.id AND u.banned_at IS NULL),
                '[]'::json
-           ) AS contributors
+           ) AS contributors,
+           s.id AS inventory_id, s.quantity AS inventory_quantity
     FROM parts p
+    LEFT JOIN inventory_items s ON s.part_id = p.id AND s.archived_at IS NULL
     LEFT JOIN users c ON c.id = p.created_by
     LEFT JOIN users ds ON ds.id = p.designer_id
     LEFT JOIN users mk ON mk.id = p.maker_id

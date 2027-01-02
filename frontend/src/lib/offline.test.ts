@@ -127,3 +127,9 @@ describe("checkSession", () => {
         expect(hasPendingLogout()).toBe(true)
     })
 })
+
+describe("the inventory offline", () => {
+    it("is among what's saved", () => {
+        expect(pickOfflineKeys({ inventory: [1] })).toEqual({ inventory: [1] })
+    })
+})

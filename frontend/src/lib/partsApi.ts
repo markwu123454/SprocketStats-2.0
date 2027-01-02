@@ -52,6 +52,8 @@ export interface Part {
     /** Moves when one is added or deleted, even if the count comes out the same. */
     last_note_id?: string | null
     task_count: number
+    /** Its spares on the shelf, if there is an item for them. */
+    inventory?: { id: string; quantity: number } | null
     /** The main PDF, or null. */
     drawing: { id: string; filename: string; created_at: string } | null
     archived_at: string | null

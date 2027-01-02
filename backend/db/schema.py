@@ -145,6 +145,40 @@ _USES_PARTS_BACKFILL = """
     WHERE EXISTS (SELECT 1 FROM task_parts l WHERE l.task_id = tasks.id)
 """
 
+# Shared by init_db and migration 25 (idempotent). A name is unique among live
+# items only, and a part has at most one item for its spares.
+_INVENTORY_DDL = """
+    CREATE TABLE IF NOT EXISTS inventory_items (
+        id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        name        TEXT        NOT NULL,
+        quantity    INTEGER     NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+        location    TEXT,
+        low_at      INTEGER     CHECK (low_at >= 0),
+        link        TEXT,
+        note        TEXT,
+        part_id     UUID        REFERENCES parts(id) ON DELETE SET NULL,
+        ordered_at  TIMESTAMPTZ,
+        ordered_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        created_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        archived_at TIMESTAMPTZ
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_name_key ON inventory_items (lower(name))
+        WHERE archived_at IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS inventory_items_part_id_key ON inventory_items (part_id)
+        WHERE part_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS inventory_changes (
+        id             BIGSERIAL   PRIMARY KEY,
+        item_id        UUID        NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+        delta          INTEGER     NOT NULL,
+        quantity_after INTEGER     NOT NULL,
+        by_user        TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS inventory_changes_item_idx ON inventory_changes (item_id, id);
+"""
+
 # Shared by init_db and migration 13 (idempotent). A kiosk is registered when a
 # member allowed to authorize kiosks shows their code to its camera; the kiosk's
 # cookie then names the kiosk, not the person who set it up.
@@ -616,6 +650,7 @@ async def init_db():
                 await conn.execute(_PARTS_DDL)
                 await conn.execute(_PART_FILES_DDL)
                 await conn.execute(_PART_PEOPLE_DDL)
+                await conn.execute(_INVENTORY_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1188,6 +1223,10 @@ async def _migration_0024_task_uses_parts(conn) -> None:
     await conn.execute(_USES_PARTS_BACKFILL)
 
 
+async def _migration_0025_inventory(conn) -> None:
+    await conn.execute(_INVENTORY_DDL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1216,6 +1255,7 @@ _MIGRATIONS = [
     (22, _migration_0022_part_files),
     (23, _migration_0023_part_people),
     (24, _migration_0024_task_uses_parts),
+    (25, _migration_0025_inventory),
 ]
 
 

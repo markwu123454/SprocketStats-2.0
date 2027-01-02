@@ -27,6 +27,7 @@ from core.security import get_current_user
 from .attendance import get_meetings, get_leaderboard, get_my_attendance
 from .auth import roles as auth_roles
 from .events import list_events, get_current_event_info, list_event_keys
+from .inventory import list_inventory
 from .meeting_hours import (
     list_absences as list_meeting_absences,
     list_meetings as list_meeting_schedule,
@@ -71,6 +72,7 @@ router = APIRouter()
 #   tasks            → GET /tasks
 #   task_people      → GET /tasks/people
 #   parts            → GET /parts
+#   inventory        → GET /inventory
 #   meeting_schedule → GET /meeting-hours
 #   meeting_absences → GET /meeting-hours/absences
 #   attendance_leaderboard → GET /attendance/leaderboard
@@ -92,6 +94,7 @@ ENDPOINTS: list[tuple[str, object, str | None]] = [
     ("tasks",           lambda u: list_tasks(None, u),            "tasks.view"),
     ("task_people",     lambda u: list_task_people(u),            "tasks.view"),
     ("parts",           lambda u: list_parts(user=u),             "parts.view"),
+    ("inventory",       lambda u: list_inventory(user=u),         "parts.view"),
     ("meeting_schedule", lambda u: list_meeting_schedule(u),      None),
     ("meeting_absences", lambda u: list_meeting_absences(u),      "meetings.details"),
     ("attendance_leaderboard", lambda u: get_leaderboard(u),      "leaderboards.view"),

@@ -102,10 +102,11 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
         ...init,
     })
     if (!res.ok) {
-        const data = await res.json().catch(() => null) as { detail?: unknown } | null
+        const data = await res.json().catch(() => null) as { detail?: unknown; id?: unknown } | null
         // A validation 422 sends a list, which is not something to show a person.
         const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`
-        throw Object.assign(new Error(detail), { status: res.status })
+        // Some conflicts name the record that's in the way.
+        throw Object.assign(new Error(detail), { status: res.status, id: typeof data?.id === "string" ? data.id : undefined })
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>

@@ -5,6 +5,7 @@ import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
+import PartSpares from "@/components/inventory/PartSpares"
 import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
 import PartPeople from "@/components/parts/PartPeople"
@@ -112,6 +113,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                     </div>
                 </div>
             )}
+
+            <PartSpares part={part} board={board} />
 
             {/* Under the stage, which is among the facts when there's nothing to press. */}
             {!readOnly && people}

@@ -8,6 +8,8 @@ import EmptyState from "@/components/ui/EmptyState"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Skeleton from "@/components/ui/Skeleton"
+import InventoryView from "@/components/inventory/InventoryView"
+import { PartsViewSwitch } from "@/components/inventory/InventorySwitch"
 import PartBatch, { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
@@ -19,6 +21,7 @@ import {
     NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts, isMyPart,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
+import { viewOf } from "@/lib/partsView"
 import { useBatchUpload } from "@/lib/useBatchUpload"
 import { PART_SORTS, asPartSort, groupParts, type PartSort } from "@/lib/partSort"
 import { useIsMobile } from "@/lib/useIsMobile"
@@ -32,7 +35,6 @@ const CONTROL = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-
 const GONE = "That part doesn't exist any more."
 const LOAD_FAILED = "Couldn't load that part."
 const SORT_KEY = "parts-sort"
-const VIEWS = [{ key: "mine", label: "Mine" }, { key: "all", label: "All" }] as const
 
 const STAGE_OPTIONS = [{ value: "", label: "All stages" }, ...STAGES.map(s => ({ value: s, label: STAGE_LABEL[s] }))]
 const PROCESS_OPTIONS = [
@@ -41,12 +43,18 @@ const PROCESS_OPTIONS = [
     ...Object.entries(PROCESS_LABEL).map(([value, label]) => ({ value, label })),
 ]
 
+/** Parts, mine or all, and beside them the inventory (`?view=`). */
+export default function PartsPage() {
+    const [params] = useSearchParams()
+    return viewOf(params) === "inventory" ? <InventoryView /> : <PartsList />
+}
+
 /**
  * Every part in one list, with search and filters. A row opens the part's
  * details: a side panel on a wide screen, a sheet otherwise. The open part is
  * in the URL (`?part=<id>`), so a link or a refresh comes back to it.
  */
-export default function PartsPage() {
+function PartsList() {
     usePageHeader("Parts")
     const user = useOnboardedUser()
     const board = usePartBoard()
@@ -68,7 +76,6 @@ export default function PartsPage() {
         localStorage.setItem(SORT_KEY, value)
     }
     const [filtersOpen, setFiltersOpen] = useState(false)
-    const [view, setView] = useState<"mine" | "all">("all")
     const [wantArchived, setWantArchived] = useState(false)
     const showArchived = wantArchived && board.canRelease
     const [editingId, setEditingId] = useState<string | null>(null)
@@ -80,6 +87,12 @@ export default function PartsPage() {
     const [params, setParams] = useSearchParams()
     const location = useLocation()
     const openId = params.get("part")
+    const view = viewOf(params)
+    const showAll = () => setParams(prev => {
+        const next = new URLSearchParams(prev)
+        next.delete("view")
+        return next
+    }, { replace: true, state: location.state })
     const openPart = openId ? find(openId) ?? null : null
     const setOpenId = (id: string | null) => setParams(prev => {
         const next = new URLSearchParams(prev)
@@ -145,7 +158,6 @@ export default function PartsPage() {
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
     }
     const mine = all.filter(p => isMyPart(p, user.id))
-    const viewCounts = { mine: mine.length, all: all.length }
     // A part just moved on a row stays where it was until its Undo goes.
     const visible = filterParts((view === "mine" ? mine : all).map(steps.placed), active)
     const byId = new Map(all.map(p => [p.id, p]))
@@ -168,24 +180,8 @@ export default function PartsPage() {
 
     return (
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
+            <PartsViewSwitch parts={all} />
             <div className="flex flex-wrap items-center gap-2 md:gap-3">
-                <div role="radiogroup" aria-label="Show" className="flex gap-1 p-1 rounded-xl border theme-border w-full md:w-auto" style={{ background: "var(--theme-button-bg)" }}>
-                    {VIEWS.map(v => {
-                        const on = view === v.key
-                        return (
-                            <button key={v.key} type="button" role="radio" aria-checked={on} onClick={() => setView(v.key)}
-                                className={`flex-1 md:flex-none min-h-11 md:min-h-9 relative before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] px-4 rounded-lg text-sm font-semibold whitespace-nowrap cursor-pointer ${focusRing}`}
-                                style={{
-                                    background: on ? "var(--theme-bg)" : "transparent",
-                                    color: on ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)",
-                                    boxShadow: on ? "0 0 0 1px var(--theme-border)" : "none",
-                                }}>
-                                {v.label} <span className="font-normal opacity-80">{viewCounts[v.key]}</span>
-                            </button>
-                        )
-                    })}
-                </div>
-
                 <label className={`${CONTROL} flex-1 min-w-40 md:max-w-xs flex items-center gap-2 focus-within:ring-2 focus-within:ring-[var(--theme-text-contrast)]`}>
                     <Search size={16} className="shrink-0 theme-subtext-color" aria-hidden="true" />
                     <input type="search" value={filters.query} onChange={e => set({ query: e.target.value })} placeholder="Search parts" aria-label="Search parts"
@@ -283,9 +279,9 @@ export default function PartsPage() {
                             {filtering ? (
                                 <EmptyState variant="screen" title="No parts match" action={<Button variant="outlined" onClick={clearAll}>Clear filters</Button>} />
                             ) : view === "mine" && all.length > 0 ? (
-                                <EmptyState variant="screen" title="None of these are yours" action={<Button variant="outlined" onClick={() => setView("all")}>Show all parts</Button>} />
+                                <EmptyState variant="screen" title="None of these are yours" action={<Button variant="outlined" onClick={showAll}>Show all parts</Button>} />
                             ) : showArchived ? (
-                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={() => { clearAll(); setView("all") }}>Show all parts</Button>} />
+                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={() => { clearAll(); showAll() }}>Show all parts</Button>} />
                             ) : (
                                 <EmptyState variant="screen" title="No parts yet" action={board.canEdit && <Button variant="outlined" onClick={() => setCreating(true)}>New part</Button>} />
                             )}

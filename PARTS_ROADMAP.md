@@ -297,6 +297,36 @@ Every part has two people: its designer and its maker. Either can be nobody, and
 
 ---
 
+## Inventory
+
+Do we have it, where is it, and what do we need to order: bought things, stock material and spare copies of made parts. No prices, suppliers, reservations or approvals.
+
+### Schema
+- `inventory_items`: `name`, `quantity` (never negative), `location`, `low_at`, `link` (http or https), `note`, `part_id` (unique; FK parts, ON DELETE SET NULL), `ordered_at`, `ordered_by`, `created_by`, `created_at`, `updated_at`, `archived_at`. Only a name is required.
+- `inventory_changes`: `item_id`, `delta`, `quantity_after`, `by_user`, `created_at`. One row per change of quantity, in the same transaction.
+- Migration 25.
+
+### Rules
+- Seeing needs `parts.view`. Adding, editing, counting and ordering need `tasks.participate` too. Archiving and restoring need `parts.edit`.
+- One live item per name.
+- A relative count is applied under the row lock, so two people taking one each both count. A recount sets the number. Adding stock clears the order mark; a recount never does.
+- Needs ordering: not ordered, and `quantity <= low_at` (0 when unset). Manufacturing and operations leads are pushed once when an item gets there (`low_stock`), never the person who did it.
+
+### API
+- `GET /inventory` (`?archived=true`), `GET /inventory/{id}` with its last 50 changes.
+- `POST /inventory`, `PATCH /inventory/{id}`, `POST /inventory/{id}/archive` and `/restore`.
+- `POST /inventory/{id}/count`: `{delta}` or `{quantity}`. `POST /inventory/{id}/order`: `{ordered}`.
+- `POST /parts/{id}/spares`: `{quantity}`, for a made or installed part. Part JSON carries `inventory: {id, quantity} | null`.
+
+### Screen
+- One switch on the Parts page: Mine, All parts, Inventory (`?view=mine`, `?view=inventory`, `?item=<id>`), with a count of what needs ordering.
+- Rows have - and +; quick presses send one request. Needs ordering (with Mark ordered) comes first, then On the way (with Arrived, no +), then the rest.
+- Rows hold their places while the list is in use, so a press that changes a row's group never slides another under the finger.
+- One search over name and location. A name nothing matches can be added at once.
+- A made part with more made than needed offers to put the spares in, then shows how many are there.
+
+---
+
 ## Phase 3: Shop workflow
 
 **Schema**

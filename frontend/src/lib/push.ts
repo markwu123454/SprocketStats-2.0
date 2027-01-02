@@ -12,6 +12,8 @@
  * pins the guard behaviour so a refactor can't quietly remove it.
  */
 
+import { getPerm, type PermPolicy } from "@/lib/permissions"
+
 const API = import.meta.env.VITE_BACKEND_URL
 
 // Set when the user turns push off for this device in Settings, cleared when
@@ -195,8 +197,18 @@ export async function unsubscribeFromPush(): Promise<void> {
 }
 
 /** Automated push categories (mirrors `PUSH_CATEGORIES` in backend/db/push.py). */
-export type PushCategory = "task_assigned" | "meeting_reminder" | "event_reminder" | "meeting_absence"
+export type PushCategory = "task_assigned" | "meeting_reminder" | "event_reminder" | "meeting_absence" | "low_stock"
 export type PushPreferences = Record<PushCategory, boolean>
+
+// The roles the server tells when something runs low.
+const LOW_STOCK_ROLES = ["manufacturing_lead", "operations_lead"]
+const ABSENCE_LEVELS = ["lead", "captain"]
+
+/** Whether a category is one this member is ever sent, and so worth a switch. */
+export function pushCategoryShown(category: PushCategory, user: { role: string; permissions: PermPolicy | null | undefined }): boolean {
+    if (category === "meeting_absence") return ABSENCE_LEVELS.includes(getPerm(user.permissions, "level") as string)
+    return category !== "low_stock" || LOW_STOCK_ROLES.includes(user.role)
+}
 
 /** The signed-in user's per-category choices (account-wide, not per device). */
 export async function getPushPreferences(): Promise<PushPreferences> {

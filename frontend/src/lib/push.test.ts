@@ -201,3 +201,11 @@ describe("subscribeToPush", () => {
         expect(fetchMock).not.toHaveBeenCalled()
     })
 })
+
+describe("which switches a member gets", () => {
+    it("offers running low to the leads the server tells, and no one else", async () => {
+        const { pushCategoryShown } = await import("@/lib/push")
+        const shown = (role: string) => pushCategoryShown("low_stock", { role, permissions: { level: "lead" } })
+        expect(["manufacturing_lead", "operations_lead", "captain", "member"].map(shown)).toEqual([true, true, false, false])
+    })
+})
