@@ -12,4 +12,5 @@ from .tags import *
 from .events import *
 from .comp_events import *
 from .parts import *
+from .part_files import *
 from .tasks import *

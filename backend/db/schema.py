@@ -82,6 +82,26 @@ _PARTS_DDL = """
     CREATE INDEX IF NOT EXISTS task_parts_part_id_idx ON task_parts (part_id);
 """
 
+# Shared by init_db and migration 22 (idempotent). A file row exists from the
+# moment its upload URL is issued; `confirmed_at` stays NULL until the stored
+# object has been checked. `main_at` is when it was last made the main file of
+# its kind.
+_PART_FILES_DDL = """
+    CREATE TABLE IF NOT EXISTS part_files (
+        id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_id      UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        kind         TEXT        NOT NULL CHECK (kind IN ('pdf','dxf','step')),
+        storage_key  TEXT        NOT NULL UNIQUE,
+        filename     TEXT        NOT NULL,
+        size_bytes   BIGINT      NOT NULL,
+        uploaded_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        confirmed_at TIMESTAMPTZ,
+        main_at      TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS part_files_part_id_idx ON part_files (part_id);
+"""
+
 # Run once by migration 24: tasks linked before the column existed show their parts.
 _USES_PARTS_BACKFILL = """
     UPDATE tasks SET uses_parts = true
@@ -557,6 +577,7 @@ async def init_db():
                     "CREATE INDEX IF NOT EXISTS task_notes_task_id_idx ON task_notes (task_id, created_at)"
                 )
                 await conn.execute(_PARTS_DDL)
+                await conn.execute(_PART_FILES_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1106,6 +1127,10 @@ async def _migration_0021_parts(conn) -> None:
     await conn.execute(_PARTS_DDL)
 
 
+async def _migration_0022_part_files(conn) -> None:
+    await conn.execute(_PART_FILES_DDL)
+
+
 async def _migration_0024_task_uses_parts(conn) -> None:
     """Whether a task shows a Parts section; off unless it uses parts."""
     await conn.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS uses_parts BOOLEAN NOT NULL DEFAULT false")
@@ -1137,8 +1162,9 @@ _MIGRATIONS = [
     (19, _migration_0019_first_team),
     (20, _migration_0020_task_boards),
     (21, _migration_0021_parts),
-    # 22 and 23 belong to work that merges later. The runner applies whatever
-    # is missing, so the gap is harmless.
+    (22, _migration_0022_part_files),
+    # 23 belongs to work that merges later. The runner applies whatever is
+    # missing, so the gap is harmless.
     (24, _migration_0024_task_uses_parts),
 ]
 

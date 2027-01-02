@@ -108,6 +108,9 @@ class PartsStore(FakeStore):
     async def list_part_tasks(self, part_id):
         return [self.tasks[t] for t, p in self.links if p == str(part_id)]
 
+    async def list_part_files(self, part_id):
+        return []
+
     async def find_part_subsystem(self, subsystem, exclude_part_id=None):
         for p in self.parts.values():
             if p["subsystem"].lower() == subsystem.lower() and p["id"] != str(exclude_part_id):
@@ -207,6 +210,7 @@ def store(monkeypatch):
         "get_task", "find_task_area", "create_task", "update_task", "get_user", "get_comp_event",
         "list_parts", "get_part", "list_part_tasks", "find_part_subsystem", "create_part", "update_part",
         "progress_part", "set_part_archived", "list_task_parts", "link_task_parts", "unlink_task_part",
+        "list_part_files",
     ):
         monkeypatch.setattr(db, name, getattr(fake, name))
     monkeypatch.setattr(push_notify, "queue_push_later", lambda *a, **k: fake.pushes.append(a))

@@ -14,6 +14,7 @@ from .events import router as events_router
 from .tasks import router as tasks_router
 from .board import router as board_router
 from .parts import router as parts_router
+from .part_files import router as part_files_router
 from .dev_auth import router as dev_auth_router, dev_mode_enabled
 
 router = APIRouter()
@@ -31,6 +32,8 @@ router.include_router(tags_router, prefix="/tags")
 router.include_router(events_router, prefix="/events")
 router.include_router(tasks_router, prefix="/tasks")
 router.include_router(board_router, prefix="/board")
+# Before the parts router, so GET /parts/config isn't read as a part id.
+router.include_router(part_files_router, prefix="/parts")
 router.include_router(parts_router, prefix="/parts")
 
 # Sign in without Google, for testing on a phone. Development only: a deployed
