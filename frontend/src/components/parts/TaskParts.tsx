@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Plus, Unlink } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
+import OpenDrawing from "@/components/parts/OpenDrawing"
 import { StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartSearch from "@/components/parts/PartSearch"
@@ -236,6 +237,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                         {progress && <span className="text-xs theme-subtext-color whitespace-nowrap">{progress}</span>}
                                     </span>
                                 </button>
+                                <OpenDrawing part={p} />
                                 {canLink && (
                                     <Button variant="icon" data-remove aria-label={`Unlink ${p.name}`} className={`shrink-0 ${waitingClass}`} aria-disabled={busy}
                                         onClick={e => void unlink(p, i, e.currentTarget)}>

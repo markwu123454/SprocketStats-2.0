@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import OpenDrawing from "@/components/parts/OpenDrawing"
 import { STAGE_LABEL, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
 import { focusRing, typeBadge } from "@/lib/uiClasses"
 
@@ -37,6 +38,11 @@ export default function PartCard({ part, selected, onOpen, step, steps = false }
                 </button>
                 {steps && <div className="absolute right-3 bottom-3 h-11 flex items-center sm:static sm:w-32 sm:justify-end sm:mr-3 sm:shrink-0">{step}</div>}
             </div>
+            {/* Left of the row on phones, clear of the floating button. */}
+            <OpenDrawing part={part} className="order-first ml-3 sm:order-none sm:ml-0 sm:mr-3" />
+            {/* Holds the place when other rows have a drawing, so names and stages line up. */}
+            <span aria-hidden="true"
+                className="hidden [ul:has([data-drawing])_li:not(:has([data-drawing]))_&]:block w-16 shrink-0 order-first ml-3 sm:order-none sm:ml-0 sm:mr-3" />
         </li>
     )
 }

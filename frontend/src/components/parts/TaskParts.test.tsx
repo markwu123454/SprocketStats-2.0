@@ -10,7 +10,7 @@ import type { TaskBoard } from "@/lib/useTaskBoard"
 const mocks = vi.hoisted(() => ({
     perms: {} as Record<string, Record<string, boolean>>, offline: false,
     fetchParts: vi.fn(), createPart: vi.fn(), progressPart: vi.fn(), archivePart: vi.fn(),
-    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(),
+    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(), fetchPartsConfig: vi.fn(),
     createTask: vi.fn(), updateTask: vi.fn(), fetchNotes: vi.fn(), confirmDialog: vi.fn(),
 }))
 vi.mock("@/contexts/authContext", () => ({
@@ -22,6 +22,7 @@ vi.mock("@/lib/partsApi", async original => ({
     ...await original<typeof import("@/lib/partsApi")>(),
     fetchParts: mocks.fetchParts, createPart: mocks.createPart, progressPart: mocks.progressPart, archivePart: mocks.archivePart,
     fetchTaskParts: mocks.fetchTaskParts, linkTaskParts: mocks.linkTaskParts, unlinkTaskPart: mocks.unlinkTaskPart,
+    fetchPartsConfig: mocks.fetchPartsConfig,
 }))
 vi.mock("@/lib/tasksApi", async original => ({
     ...await original<typeof import("@/lib/tasksApi")>(),
@@ -45,7 +46,7 @@ const task = (over: Partial<Task> = {}): Task => ({
 
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "Drivetrain", material: null, process: "mill",
-    notes: null, qty_needed: 1, qty_made: 0, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 1, qty_made: 0, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-03-01T00:00:00+00:00", updated_at: "2026-03-01T00:00:00+00:00",
     ...over,
 })
@@ -109,6 +110,7 @@ beforeEach(() => {
     mocks.fetchParts.mockResolvedValue([plate, shaft])
     mocks.fetchTaskParts.mockResolvedValue([])
     mocks.confirmDialog.mockResolvedValue(true)
+    mocks.fetchPartsConfig.mockResolvedValue({ uploads_enabled: true, max_file_bytes: 1 })
     host = document.body.appendChild(document.createElement("div"))
     root = createRoot(host)
 })
@@ -405,5 +407,16 @@ describe("task card", () => {
         expect(host.textContent).toContain("3 of 5 parts")
         await card(task())
         expect(host.textContent).not.toMatch(/of \d+ part/)
+    })
+})
+
+describe("drawings on a task", () => {
+    it("opens a part's drawing from its row", async () => {
+        const drawn = part({ drawing: { id: "d1", filename: "plate.pdf", created_at: "2026-03-01T00:00:00+00:00" } })
+        mocks.fetchParts.mockResolvedValue([drawn, shaft])
+        mocks.fetchTaskParts.mockResolvedValue([drawn, shaft])
+        await detail(task({ part_count: 2 }), makeBoard())
+        const open = [...document.querySelectorAll("a")].filter(a => a.getAttribute("href")?.endsWith("/download"))
+        expect(open.map(a => [a.getAttribute("aria-label"), a.target, a.closest("button")])).toEqual([["Open drawing for Gearbox plate", "_blank", null]])
     })
 })

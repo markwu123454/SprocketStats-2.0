@@ -31,7 +31,7 @@ import PartsPage from "./PartsPage"
 
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "Drivetrain", material: "6061", process: "mill",
-    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-10-03T12:00:00Z", updated_at: "2026-10-03T12:00:00Z", ...over,
 })
 const plate = part()

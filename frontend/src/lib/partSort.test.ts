@@ -5,7 +5,7 @@ import type { Part } from "@/lib/partsApi"
 const part = (id: string, over: Partial<Part> = {}): Part => ({
     id, part_number: null, name: id, season: 2027, subsystem: "General", material: null, process: null,
     notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", created_by: "u1",
-    created_by_name: null, task_count: 0, archived_at: null,
+    created_by_name: null, task_count: 0, drawing: null, archived_at: null,
     created_at: "2027-01-01T00:00:00+00:00", updated_at: "2027-01-01T00:00:00+00:00", ...over,
 })
 const ids = (parts: Part[], sort: PartSort) => sortParts(parts, sort).map(p => p.id)
