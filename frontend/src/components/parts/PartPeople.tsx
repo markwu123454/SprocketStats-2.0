@@ -186,10 +186,10 @@ export default function PartPeople({ part, board, onAsk }: {
                                     <span className={`flex items-center ${canChange ? "min-h-11 md:min-h-10" : "min-h-8"} ${typeH2} theme-subtext-color`}>{r.label}</span>
                                     <div data-role={r.role} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-3">
                                         {r.content}
-                                        {r.role === "designer" && canWrite && designer && (
+                                        {r.role === "designer" && canWrite && (
                                             <button type="button" onClick={onAsk}
                                                 className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                                                Ask {designer.split(" ")[0]}
+                                                {designer ? `Ask ${designer.split(" ")[0]}` : "Ask"}
                                             </button>
                                         )}
                                     </div>
