@@ -19,6 +19,10 @@
     --theme-text-contrast: #93c5fd;
     --theme-outline: #5b84d6;
     --theme-danger: #fca5a5;
+    --theme-data-good: #4ade80;
+    --theme-data-warn: #fbbf24;
+    --theme-data-red: #fca5a5;
+    --theme-data-blue: #93c5fd;
     --scrollbar-track: transparent;
     --scrollbar-thumb: #1b3d80;
     --scrollbar-thumb-hover: #2563eb;
@@ -47,6 +51,10 @@
     --theme-text-contrast: #7a651e;
     --theme-outline: #94884f;
     --theme-danger: #b91c1c;
+    --theme-data-good: #166534;
+    --theme-data-warn: #92400e;
+    --theme-data-red: #b91c1c;
+    --theme-data-blue: #1d4ed8;
     --scrollbar-track: transparent;
     --scrollbar-thumb: #bdaf67;
     --scrollbar-thumb-hover: #d6c98a;
@@ -75,6 +83,10 @@
     --theme-text-contrast: #f5d547;
     --theme-outline: #5f9c99;
     --theme-danger: #fca5a5;
+    --theme-data-good: #4ade80;
+    --theme-data-warn: #fbbf24;
+    --theme-data-red: #fca5a5;
+    --theme-data-blue: #93c5fd;
     --scrollbar-track: transparent;
     --scrollbar-thumb: #2d6160;
     --scrollbar-thumb-hover: #45908d;

@@ -21,11 +21,12 @@ export default function Toggle({checked, onChange, disabled = false, className =
             disabled={disabled}
             onClick={() => onChange(!checked)}
             className={`relative inline-flex shrink-0 w-11 h-6 rounded-full border theme-outline transition-colors duration-200 before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] disabled:opacity-40 disabled:cursor-not-allowed ${focusRing} ${className}`.trim()}
-            style={{background: checked ? "var(--theme-text-contrast)" : "color-mix(in oklch, var(--theme-text) 30%, transparent)"}}
+            style={{background: checked ? "var(--theme-text-contrast)" : "var(--theme-bg)"}}
         >
             <span
                 aria-hidden="true"
-                className={`absolute left-px top-px w-5 h-5 rounded-full bg-white transition-transform duration-200 ${checked ? "translate-x-5" : "translate-x-0"}`}
+                className={`absolute left-px top-px w-5 h-5 rounded-full transition-transform duration-200 ${checked ? "translate-x-5" : "translate-x-0"}`}
+                style={{background: checked ? "var(--theme-bg)" : "var(--theme-outline)"}}
             />
         </button>
     )

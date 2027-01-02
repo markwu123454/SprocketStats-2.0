@@ -10,6 +10,7 @@ import { bucketLabel } from "@/lib/taskBuckets"
 import { PRIORITY_LABEL, STATUS_LABEL, type Task, type TaskNote } from "@/lib/tasksApi"
 import { formatRelativeTime } from "@/lib/taskFormat"
 import { focusRing, inputClass, typeH2, typeTitle } from "@/lib/uiClasses"
+import { askDiscard } from "@/lib/useDiscardGuard"
 import { useIsMobile } from "@/lib/useIsMobile"
 
 const MAX_NOTE = 2000
@@ -189,6 +190,13 @@ export default function BoardTaskDialog({ task, acting, actions, todayMs, onRun,
         </>
     )
 
+    // The dialog's own dismissals ask first, as the sheet does through `dirty`. Not `useDiscardGuard`:
+    // its tab-close prompt would hold up the kiosk's own reloads.
+    const closeDialog = () => {
+        if (draft.trim() === "") onClose()
+        else void askDiscard().then(ok => { if (ok) onClose() })
+    }
+
     // The sheet's header cuts a long title short, so the full one leads the content.
     if (isMobile) {
         return (
@@ -200,13 +208,13 @@ export default function BoardTaskDialog({ task, acting, actions, todayMs, onRun,
     }
 
     return (
-        <Dialog labelledBy={titleId} onDismiss={onClose} initialFocus={closeRef} className="max-w-2xl max-h-[92dvh] flex flex-col">
+        <Dialog labelledBy={titleId} onDismiss={closeDialog} initialFocus={closeRef} className="max-w-2xl max-h-[92dvh] flex flex-col">
             <div className="shrink-0 flex items-start justify-between gap-3 pl-6 pr-3 pt-5 pb-3">
                 <h2 id={titleId} className={`${typeTitle} theme-h1-color break-words pt-1.5`}>{task.title}</h2>
                 <button
                     ref={closeRef}
                     type="button"
-                    onClick={onClose}
+                    onClick={closeDialog}
                     aria-label="Close"
                     className={`size-11 shrink-0 flex items-center justify-center rounded-lg theme-subtext-color hover:opacity-80 ${focusRing}`}
                 >

@@ -22,10 +22,9 @@ import { fieldLabelClass, focusRing, inputClass, typeH2 } from "@/lib/uiClasses"
 
 const API = import.meta.env.VITE_BACKEND_URL
 
-// Delivery-status colours: data identity with no matching role in the palette (success and
-// warning have no tokens yet), so they stay literal. Failure uses the danger role.
-const STATUS_OK = "#16a34a"
-const STATUS_WARN = "#d97706"
+// Delivery-status colours: the data tones (design-system/color.md). Failure uses the danger role.
+const STATUS_OK = "var(--theme-data-good)"
+const STATUS_WARN = "var(--theme-data-warn)"
 const STATUS_FAIL = "var(--theme-danger)"
 const CONTROL = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-11 md:min-h-10 text-sm"
 

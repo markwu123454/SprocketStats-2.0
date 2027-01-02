@@ -6,6 +6,7 @@ import EmptyState from "@/components/ui/EmptyState"
 import Notice from "@/components/ui/Notice"
 import Skeleton from "@/components/ui/Skeleton"
 import TaskAvatar from "@/components/tasks/TaskAvatar"
+import { confirmDialog } from "@/lib/confirmDialog"
 import { addNote, deleteNote, fetchNotes, type TaskNote } from "@/lib/tasksApi"
 import { failMessage, formatRelativeTime, initialOf } from "@/lib/taskFormat"
 import { inputClass, typeH2 } from "@/lib/uiClasses"
@@ -64,6 +65,7 @@ export default function NotesThread({ taskId, currentUserId, currentUserGivenNam
     }
 
     async function handleDelete(note: TaskNote) {
+        if (!await confirmDialog({ title: "Delete this note?", body: "This can't be undone.", confirmLabel: "Delete", danger: true })) return
         setError(null)
         try {
             await deleteNote(taskId, note.id)

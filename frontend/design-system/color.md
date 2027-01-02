@@ -16,6 +16,7 @@ through `.theme-2025`, `.theme-2026` and `.theme-2027` in `src/index.css`.
 | Divider | `--theme-border` | Decorative lines between surfaces |
 | **Outline (new)** | `--theme-outline` | Boundaries of inputs, checkboxes, Outlined buttons |
 | **Danger (new)** | `--theme-danger` | Error text, destructive actions |
+| **Data tones (new)** | `--theme-data-good` / `-warn` / `-red` / `-blue` | Text and status that carry a data colour: match and delivery status, alliance names and scores |
 
 Tints use `color-mix(in oklch, var(--role) N%, transparent)`. The scrim is
 `rgba(0,0,0,.5)`. AG Grid uses its own `--ag-grid-*` roles.
@@ -43,6 +44,9 @@ Bold values fail their target.
 - **Outline is separate from border.** `--theme-border` fails the 3:1 that WCAG 1.4.11 asks
   of control boundaries, but raising it would make every card and divider heavier. This
   mirrors Material 3's `outline` and `outline-variant`.
+- **Data tones are one hue with a per-season tone, like danger.** The fixed `#22c55e`, `#f59e0b`,
+  `#16a34a` and `#d97706` fell as low as 1.8:1 as text on 2026. Each tone keeps its meaning (good is
+  always green) and meets 4.5:1 on the surface and on its own 13% tint.
 - **We keep season palettes rather than adopting M3 tonal roles.** The seasons are the
   product's identity, and a full tonal scale would add dozens of unused tokens.
 
@@ -54,9 +58,7 @@ literal colours allowed in components:
 
 | Colour | Where | Why it is exempt |
 |---|---|---|
-| FRC alliance red `#ef4444` and blue `#3b82f6` | `CompPage.tsx`, `EventHubPage.tsx` | Red and blue alliances are the competition's own identity; the season palettes must not recolour them. |
-| Match and Nexus status (`#22c55e` good, `#f59e0b` warn, `#3b82f6` info) | `CompPage.tsx` | Mirror the status words of an external feed; no role means "good" or "warn". |
-| Push delivery status (`#16a34a`, `#d97706`) | `PushNotificationsPage.tsx` | Delivered / partial are data states with no matching role. |
+| FRC alliance red `#ef4444` and blue `#3b82f6`, for bars, dots and borders (text uses the data tones) | `CompPage.tsx`, `EventHubPage.tsx` | Red and blue alliances are the competition's own identity; the season palettes must not recolour them. |
 | Task priority `med` / `low`, and avatar swatches | `taskFormat.ts` | Categorical colours that tell tasks and people apart; they must stay stable across seasons. `high` and `critical` use `--theme-danger`. |
 | Google brand button (white fill, `#1f1f1f` ink, four-colour G) | `LoginShared.tsx` | Google's sign-in branding rules require it. |
 

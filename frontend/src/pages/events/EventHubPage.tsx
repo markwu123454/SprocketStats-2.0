@@ -248,7 +248,7 @@ function NextMatchCard({ match }: { match: TBAMatch }) {
                 <div className="flex items-center gap-2">
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{
                         background: tintColor(alliance === "red" ? ALLIANCE_RED : ALLIANCE_BLUE, 13),
-                        color:      alliance === "red" ? ALLIANCE_RED : ALLIANCE_BLUE,
+                        color:      `var(--theme-data-${alliance})`,
                     }}>
                         {alliance.toUpperCase()}
                     </span>
