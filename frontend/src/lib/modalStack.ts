@@ -14,6 +14,10 @@ export function pushOverlay(token: symbol): () => void {
     }
 }
 
+export function hasOverlay(): boolean {
+    return stack.length > 0
+}
+
 export function isTopOverlay(token: symbol): boolean {
     return stack[stack.length - 1] === token
 }

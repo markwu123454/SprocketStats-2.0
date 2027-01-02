@@ -262,7 +262,7 @@ export default function NotesThread({ ownerId, kind = TASK_NOTES, version, input
                         monogram={initialOf(currentUserGivenName)}
                         monogramStyle={{ background: "var(--theme-text-contrast)", color: "var(--theme-bg)", fontSize: 12, fontWeight: 700 }}
                     />
-                    <div className="flex-1 min-w-0 flex flex-col gap-2">
+                    <div data-composer className="flex-1 min-w-0 flex flex-col gap-2">
                         <textarea
                             ref={inputRef}
                             value={draft}
@@ -277,7 +277,11 @@ export default function NotesThread({ ownerId, kind = TASK_NOTES, version, input
                         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
                             {canPost && <span className="hidden pointer-fine:inline text-xs theme-subtext-color">{POST_SHORTCUT} to post</span>}
                             {kind.problems && (
-                                <Button variant="text" onClick={() => void handlePost(true)} disabled={!canPost}>Report a problem</Button>
+                                /* Never greyed out for being empty: with nothing typed it takes you to where to type. */
+                                <Button variant="text" disabled={posting} onClick={e => {
+                                    if (canPost) void handlePost(true)
+                                    else e.currentTarget.closest("[data-composer]")?.querySelector("textarea")?.focus()
+                                }}>Report a problem</Button>
                             )}
                             <Button variant="outlined" onClick={() => void handlePost()} disabled={!canPost}>
                                 {posting ? "Posting…" : kind.post}

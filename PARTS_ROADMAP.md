@@ -101,8 +101,8 @@ Create `backend/db/parts.py` and `backend/endpoints/parts.py`. Export the first 
 | `GET /parts/{id}` | `parts.view` | `Part` plus `tasks: [{id, title, status}]` |
 | `POST /parts` | `parts.edit` | Create a manual part |
 | `PATCH /parts/{id}` | `parts.edit` | Partial edit using `exclude_unset`. Rejects `stage`, `qty_made` and `source` |
-| `POST /parts/{id}/progress` | see below | `{expected_stage, stage?, qty_made?}` |
-| `POST /parts/{id}/archive`, `/restore` | `parts.release` | Archive or restore |
+| `POST /parts/{id}/progress` | see below | `{expected_stage, stage?, qty_made?, expected_qty_made?}`, or `{expected_stage, qty_delta}` |
+| `POST /parts/{id}/archive`, `/restore` | `parts.edit` | Archive or restore |
 | `GET /tasks/{id}/parts` | `tasks.view` and `parts.view` | The task's non-archived parts |
 | `POST /tasks/{id}/parts` | see below | `{part_ids: [...]}`, 1 to 50. Repeats are harmless |
 | `DELETE /tasks/{id}/parts/{part_id}` | see below | Unlink only; 204 |
@@ -118,7 +118,10 @@ The `/tasks/...` routes go in `endpoints/tasks.py`, where the authorization help
 - A duplicate part number returns 409 on create, edit and restore. Catch the unique violation; don't rely on checking first.
 - Moving into or out of `design` needs `parts.edit`: anyone who edits parts marks them ready. Reaching or leaving any stage past `ready`, and `qty_made`, need `parts.make`.
 - The progress update includes `WHERE stage = expected_stage`. No match on an existing part returns 409.
-- Moving to `made` raises `qty_made` to at least `qty_needed`. Changing `qty_made` never changes the stage.
+- Moving to `made` raises `qty_made` to at least `qty_needed`. Setting `qty_made` never changes the stage by itself.
+- `expected_qty_made` is the count the person was looking at; 409 if it has moved. Typed counts and Undo send it.
+- `qty_delta` (+ and -) adds to whatever is made now, under the row lock, so two people counting both count. It is sent without `stage` or `qty_made`, needs `parts.make`, and the server moves the stage by the rule under Tasks.
+- Raising `qty_needed` above `qty_made` on a `made` part returns it to `making`. Installed parts stay installed.
 - Archived parts can't be edited, progressed or newly linked (409).
 - Text limits (400 past them): `name` 200, `part_number`, `subsystem` and `material` 100, `notes` 5000. `part_number` is indexed, and Postgres refuses very long index entries.
 - An unknown part id in a request body is a 400, in the path a 404. An archived one in a body is a 409.
@@ -170,12 +173,12 @@ The suite has no Postgres. Run the migration twice on a disposable database, or 
 - The quick create form needs only a name. Number, material, process and the rest are optional.
 
 ### Tasks
-- `TaskDetail.tsx`: a Parts section between contributors and notes. Tapping a part opens its details without leaving the task.
+- `TaskDetail.tsx`: a Parts section between contributors and notes, on tasks that use parts. Any other unfinished task has only a "Link part" button there, which opens the section. Tapping a part opens its details without leaving the task.
 - `TaskFormSheet.tsx`, create mode: under the Parts switch, the same field as a task's details, sent as `part_ids`. Include it in the dirty check. New names are only made when the task is saved, so discarding leaves no parts; after a partial failure the ones made stay chosen.
 - `PartSearch`: "Link part" opens one field in place. Choosing a match links it at once; with `parts.edit` the last choice is `Create "<text>"`, which makes and links. Enter takes an exact name first, otherwise Create, otherwise the top match. It stays open for the next one; Esc or Done closes it.
 - A new part takes the task's area as its subsystem, unless the area is General.
 - Each part row, here and on the Parts page, has its one next step as a button for people who may take it, then Undo for 6 seconds. The row stays where it is until Undo goes.
-- "Mark all ready" shows with two or more parts in design and `parts.edit`.
+- "Mark all ready" shows with two or more parts in design and `parts.edit`, then Undo for 6 seconds, which returns only the parts it moved that are still ready.
 - When all of a to do or in progress task's parts are made, someone who may change its status is offered "Send to review". Never automatic.
 - The made count moves the stage: the first one on a ready part starts making, reaching the needed number marks it made, and dropping below it goes back to making. Never to or from design or installed.
 - `TaskCard.tsx`: show "3 of 5 parts" when `part_count > 0`, otherwise nothing.
@@ -347,6 +350,7 @@ Category `part_update` ("Parts"), on by default, carries every part push. Only m
 | Problem reported | The people a question would go to, instead of the question's push |
 | Problem marked fixed | Whoever reported it |
 | Marked ready out of design | The maker, if it has one |
+| The last unmade part of a task is made | The task's owner, or its creator if nobody owns it. It opens the task |
 
 ### To make
 - The page's switch is Mine, To make, All, Inventory (`?view=mine|make|all|inventory`). On phones only To make and Inventory show a count.

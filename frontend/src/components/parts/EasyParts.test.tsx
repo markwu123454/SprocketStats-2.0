@@ -5,7 +5,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { BootstrapLatestContext, createBootstrapLatest } from "@/contexts/bootstrapContext"
-import type { Part, PartStage } from "@/lib/partsApi"
+import { countChange } from "@/lib/partRules"
+import type { Part, PartStage, ProgressChange } from "@/lib/partsApi"
 import type { Task } from "@/lib/tasksApi"
 import type { TaskBoard } from "@/lib/useTaskBoard"
 
@@ -134,11 +135,15 @@ beforeEach(() => {
         return made
     })
     // The server's rules: marking made raises the count.
-    mocks.progressPart.mockImplementation(async (id: string, expected: PartStage, change: { stage?: PartStage; qty_made?: number }) => {
+    mocks.progressPart.mockImplementation(async (id: string, expected: PartStage, change: ProgressChange) => {
         const held = parts.find(p => p.id === id)!
-        if (held.stage !== expected) throw Object.assign(new Error("This part has already moved on. Refresh and try again"), { status: 409 })
-        const stage = change.stage ?? held.stage
-        const qty = change.qty_made ?? held.qty_made
+        const step = change.qty_delta
+        // A step counts on top of whatever is there; anything else must match what was seen.
+        if (step === undefined && (held.stage !== expected || (change.expected_qty_made ?? held.qty_made) !== held.qty_made)) {
+            throw Object.assign(new Error("This part has already moved on. Refresh and try again"), { status: 409 })
+        }
+        const qty = step === undefined ? change.qty_made ?? held.qty_made : Math.max(0, held.qty_made + step)
+        const stage = (step === undefined ? change.stage : countChange(held, qty).stage) ?? held.stage
         const next = { ...held, stage, qty_made: change.stage === "made" && held.stage !== "made" ? Math.max(qty, held.qty_needed) : qty,
             updated_at: `2026-03-0${++clock}T00:00:00+00:00` }
         parts = parts.map(p => p.id === id ? next : p)
@@ -355,6 +360,49 @@ describe("marking all ready", () => {
         mocks.perms = VIEWER
         await detail()
         expect(find("Mark all ready")).toHaveLength(0)
+    })
+})
+
+describe("taking back Mark all ready", () => {
+    beforeEach(() => { linked = ["p1", "p2"] })
+    const stages = () => Object.fromEntries(parts.map(p => [p.id, p.stage]))
+
+    it("returns only what it moved and is still ready", async () => {
+        await detail()
+        await click("Mark all ready")
+        parts = parts.map(p => p.id === "p2" ? { ...p, stage: "making" } : p)
+        await later(1000)
+        await click("Undo")
+        expect(stages()).toMatchObject({ p1: "design", p2: "making" })
+        expect(find("Undo")).toHaveLength(0)
+    })
+
+    it("stops offering after a moment", async () => {
+        await detail()
+        await click("Mark all ready")
+        await later(6000)
+        expect(find("Undo")).toHaveLength(0)
+        expect(stages()).toMatchObject({ p1: "ready", p2: "ready" })
+    })
+})
+
+describe("typing the count", () => {
+    beforeEach(() => {
+        linked = ["p1"]
+        mocks.perms = MAKER
+        mocks.fetchPart.mockImplementation(async () => ({ ...parts[0], tasks: [], files: [], handoffs: [] }))
+    })
+
+    it("saves the number with the stage it implies and the count it replaces", async () => {
+        parts = [part({ stage: "making", qty_needed: 40, qty_made: 3 })]
+        await detail()
+        await act(async () => document.querySelector<HTMLButtonElement>("li[data-part-id] button")!.click())
+        await click("3 of 40 made")
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="How many are made"]')!
+        await type(input, "40")
+        await click("Save")
+        expect(mocks.progressPart.mock.calls[0][2]).toEqual({ stage: "made", qty_made: 40, expected_qty_made: 3 })
+        expect(document.body.textContent).toContain("40 of 40 made")
     })
 })
 
@@ -629,7 +677,7 @@ describe("when Undo goes", () => {
         expect(parts[0]).toMatchObject({ stage: "made", qty_made: 4 })
         await later(700)
         await click("Undo, Gearbox plate")
-        expect(mocks.progressPart.mock.calls.at(-1)![2]).toEqual({ qty_made: 2 })
+        expect(mocks.progressPart.mock.calls.at(-1)![2]).toEqual({ expected_qty_made: 4, qty_made: 2 })
         expect(parts[0]).toMatchObject({ stage: "made", qty_made: 2 })
         expect(find("Undo, Gearbox plate")).toHaveLength(0)
     })
@@ -702,10 +750,12 @@ describe("keyboard focus when a pressed button goes", () => {
         expect(document.activeElement?.closest("[data-part-id]")?.getAttribute("data-part-id")).toBe("p1")
     })
 
-    it("moves to Link part after Mark all ready", async () => {
+    it("stays on Undo after Mark all ready, then moves to Link part", async () => {
         linked = ["p1", "p2"]
         await detail()
         await press("Mark all ready")
+        expect(document.activeElement).toBe(button("Undo"))
+        await later(6000)
         expect(document.activeElement).toBe(button("Link part"))
     })
 
@@ -747,16 +797,14 @@ describe("a part's details", () => {
     })
     const openPart = async () => { await detail(); await act(async () => document.querySelector<HTMLButtonElement>("li[data-part-id] button")!.click()) }
 
-    it("sends the stage with the count in one request from + and -", async () => {
+    it("sends a step, not a total, from + and -", async () => {
         parts = [part({ stage: "ready", qty_needed: 2 })]
         await openPart()
         await click("One more made")
-        expect(mocks.progressPart.mock.calls[0][2]).toEqual({ stage: "making", qty_made: 1 })
         await click("One more made")
         await click("One fewer made")
-        expect(mocks.progressPart.mock.calls.map(c => c[2])).toEqual([
-            { stage: "making", qty_made: 1 }, { stage: "made", qty_made: 2 }, { stage: "making", qty_made: 1 },
-        ])
+        // Steps, not totals: the server adds them to what it has.
+        expect(mocks.progressPart.mock.calls.map(c => c[2])).toEqual([{ qty_delta: 1 }, { qty_delta: 1 }, { qty_delta: -1 }])
     })
 
     it("takes one step for a double tap", async () => {

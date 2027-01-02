@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # The unique index behind "one live part per number per season" (see db.schema).
 _NUMBER_INDEX = "parts_season_number_key"
+# The most of one part that can be needed or made.
+MAX_QTY = 100_000
 
 
 class PartError(Exception):
@@ -34,7 +36,12 @@ class PartArchivedError(PartError):
 
 
 class StaleStageError(PartError):
-    """The part is no longer at the stage the caller expected."""
+    """The part is no longer at the stage, or made count, the caller expected."""
+
+    def __init__(self, stage: str | None = None, qty_made: int | None = None):
+        super().__init__(stage, qty_made)
+        self.stage = stage
+        self.qty_made = qty_made
 
 
 class PartInstalledError(PartError):
@@ -261,6 +268,12 @@ async def update_part(part_id, fields: dict) -> asyncpg.Record | None:
 
     assignments = [f"{col} = ${i}" for i, col in enumerate(fields, start=2)]
     differs = " OR ".join(f"{col} IS DISTINCT FROM ${i}" for i, col in enumerate(fields, start=2))
+    if "qty_needed" in fields:
+        # Raising what is needed past what is made puts a made part back in the shop.
+        qty = f"${list(fields).index('qty_needed') + 2}"
+        assignments.append(
+            f"stage = CASE WHEN stage = 'made' AND {qty} > qty_needed AND {qty} > qty_made THEN 'making' ELSE stage END"
+        )
     query = (
         f"UPDATE parts SET {', '.join(assignments)}, "
         f"updated_at = CASE WHEN {differs} THEN now() ELSE updated_at END "
@@ -283,7 +296,8 @@ async def _lock_part(conn, part_id):
     :raises PartArchivedError: If the part is archived.
     """
     part = await conn.fetchrow(
-        "SELECT id, name, designer_id, maker_id, archived_at, stage FROM parts WHERE id = $1 FOR NO KEY UPDATE",
+        "SELECT id, name, designer_id, maker_id, archived_at, stage, qty_made, qty_needed "
+        "FROM parts WHERE id = $1 FOR NO KEY UPDATE",
         part_id,
     )
     if part is not None and part["archived_at"] is not None:
@@ -487,17 +501,34 @@ async def remove_part_contributor(part_id, user_id: str, leaving: bool,
     return await get_part(part_id)
 
 
+def stage_after_count(stage: str, before: int, after: int, needed: int) -> str | None:
+    """The stage a new made count implies, or None to leave it. Design and
+    installed are never moved to or from by counting."""
+    if after > before and stage in ("ready", "making"):
+        if after >= needed:
+            return "made"
+        return "making" if stage == "ready" else None
+    if after < before and stage == "made" and after < needed:
+        return "making"
+    return None
+
+
 async def progress_part(part_id, expected_stage: str, stage: str | None, qty_made: int | None,
-                        actor_id: str) -> asyncpg.Record | None:
+                        actor_id: str, qty_delta: int | None = None,
+                        expected_qty_made: int | None = None) -> asyncpg.Record | None:
     """Move a part's stage and/or quantity made, only if it is still at
-    `expected_stage`. Returns the joined row, or None if there is no such part.
+    `expected_stage` (and `expected_qty_made`, when given). Returns the joined
+    row, or None if there is no such part.
+
+    `qty_delta` instead adds to whatever is made now, so two people counting both
+    count, and the stage follows from the result. It is refused only in design.
 
     The part is locked, so two people acting on the same stage can't both
     succeed. Moving to `made` raises the quantity made to at least the quantity
     needed. Starting it makes `actor_id` the maker if nobody is.
 
     :raises PartArchivedError: If the part is archived.
-    :raises StaleStageError: If it is no longer at `expected_stage`.
+    :raises StaleStageError: If it is no longer as expected.
     """
     new_stage = "COALESCE($3::text, stage)"
     new_qty = (
@@ -510,8 +541,15 @@ async def progress_part(part_id, expected_stage: str, stage: str | None, qty_mad
             part = await _lock_part(conn, part_id)
             if part is None:
                 return None
-            if part["stage"] != expected_stage:
-                raise StaleStageError
+            if qty_delta is not None:
+                if part["stage"] == "design":
+                    raise StaleStageError(part["stage"], part["qty_made"])
+                expected_stage = part["stage"]
+                qty_made = min(max(part["qty_made"] + qty_delta, 0), MAX_QTY)
+                stage = stage_after_count(expected_stage, part["qty_made"], qty_made, part["qty_needed"])
+            elif part["stage"] != expected_stage or (
+                    expected_qty_made is not None and part["qty_made"] != expected_qty_made):
+                raise StaleStageError(part["stage"], part["qty_made"])
             await conn.execute(
                 f"""
                 UPDATE parts
@@ -655,6 +693,25 @@ async def set_part_archived(part_id, archived: bool) -> asyncpg.Record | None:
     return await get_part(part_id)
 
 
+async def list_finished_tasks(part_id) -> list[asyncpg.Record]:
+    """Return the part's tasks still to send to review whose live parts are all
+    made: `id`, `title` and `owner_id`, who is on it or else who created it."""
+    async with _query("list_finished_tasks", "Failed to fetch tasks") as conn:
+        return await conn.fetch(
+            """
+            SELECT t.id, t.title, COALESCE(t.assignee_id, t.created_by) AS owner_id
+            FROM task_parts l
+            JOIN tasks t ON t.id = l.task_id
+            WHERE l.part_id = $1 AND t.status IN ('todo', 'doing')
+              AND NOT EXISTS (
+                  SELECT 1 FROM task_parts o JOIN parts p ON p.id = o.part_id
+                  WHERE o.task_id = t.id AND p.archived_at IS NULL AND p.stage NOT IN ('made', 'installed')
+              )
+            """,
+            part_id,
+        )
+
+
 async def list_task_parts(task_id) -> list[asyncpg.Record]:
     """Return the task's live parts, oldest link first."""
     async with _query("list_task_parts", "Failed to fetch parts") as conn:
@@ -740,6 +797,8 @@ __all__ = [
     "DuplicatePartNumberError",
     "PartArchivedError",
     "StaleStageError",
+    "MAX_QTY",
+    "stage_after_count",
     "PartLinkError",
     "PartInstalledError",
     "PartAssignedError",
@@ -766,6 +825,7 @@ __all__ = [
     "add_part_contributor",
     "remove_part_contributor",
     "list_task_parts",
+    "list_finished_tasks",
     "link_task_parts",
     "unlink_task_part",
 ]

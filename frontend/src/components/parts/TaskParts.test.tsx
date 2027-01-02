@@ -258,10 +258,19 @@ describe("parts on an existing task", () => {
         expect(document.getElementById(partsSwitch()!.getAttribute("aria-describedby")!)?.textContent).toBe("Unlink its parts to turn this off.")
     })
 
-    it("has no section in the details while off, and only the button while on and empty", async () => {
-        await detail(task({ uses_parts: false }), makeBoard())
-        expect(document.body.textContent).not.toContain("Parts")
+    it("offers only Link part on a task that doesn't use parts, which opens the section", async () => {
+        const plain = task({ uses_parts: false })
+        await detail(plain, makeBoard())
+        expect(find("Link part")).toHaveLength(1)
+        expect(find("Upload drawings")).toHaveLength(0)
+        expect(mocks.fetchParts).not.toHaveBeenCalled()
+        await click("Link part")
+        expect(document.activeElement).toBe(field())
+        await detail(task({ uses_parts: false, status: "done" }), makeBoard())
         expect(find("Link part")).toHaveLength(0)
+    })
+
+    it("shows the Parts section when the switch was on", async () => {
         await detail(task(), makeBoard())
         expect(document.body.textContent).toContain("Parts")
         expect(find("Link part")).toHaveLength(1)

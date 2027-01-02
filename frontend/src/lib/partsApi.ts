@@ -145,6 +145,10 @@ export type UpdatePartInput = Partial<CreatePartInput>
 export interface ProgressChange {
     stage?: PartStage
     qty_made?: number
+    /** Counts on top of whatever is made by now; sent on its own. */
+    qty_delta?: number
+    /** The count the caller was looking at, so a newer one isn't written over. */
+    expected_qty_made?: number
 }
 
 export interface PartFilters {

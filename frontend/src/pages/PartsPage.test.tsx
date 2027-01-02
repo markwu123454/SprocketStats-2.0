@@ -191,7 +191,7 @@ describe("a slow or failed load", () => {
         await act(async () => land([plate, spacer]))
         expect(panel()!.textContent).toContain("2 of 4 made")
         await click("One more made")
-        expect(mocks.progressPart).toHaveBeenLastCalledWith("p1", "making", { qty_made: 3 })
+        expect(mocks.progressPart).toHaveBeenLastCalledWith("p1", "making", { qty_delta: 1 })
     })
 
     it("shows a part created after the first load failed", async () => {
@@ -325,7 +325,7 @@ describe("stage and count", () => {
         expect(panel()!.textContent).toContain("4 of 4 made")
         mocks.progressPart.mockResolvedValueOnce(part({ stage: "made", qty_made: 5 }))
         await click("One more made")
-        expect(mocks.progressPart).toHaveBeenLastCalledWith("p1", "made", { qty_made: 5 })
+        expect(mocks.progressPart).toHaveBeenLastCalledWith("p1", "made", { qty_delta: 1 })
     })
 
     it("holds the count buttons while a save is in flight", async () => {

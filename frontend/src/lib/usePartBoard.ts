@@ -34,7 +34,6 @@ export interface PartBoard {
     canView: boolean
     canEdit: boolean
     canMake: boolean
-    canRelease: boolean
 
     /** A part by id, live or archived. */
     find: (id: string) => Part | undefined
@@ -216,8 +215,10 @@ export function usePartBoard(): PartBoard {
 
     const runAction = async (fn: () => Promise<Part>) => await attempt(fn, "Couldn't update the part.") !== null
 
-    const progress = (part: Part, change: ProgressChange) =>
-        attempt(() => progressPart(part.id, part.stage, change), "Couldn't update the part.")
+    const progress = (part: Part, change: ProgressChange) => {
+        const sent = change.qty_made === undefined ? change : { expected_qty_made: part.qty_made, ...change }
+        return attempt(() => progressPart(part.id, part.stage, sent), "Couldn't update the part.")
+    }
 
     async function archive(part: Part) {
         if (blockedOffline()) return
@@ -240,7 +241,7 @@ export function usePartBoard(): PartBoard {
         parts, archivedParts, loadArchived, archivedError,
         loading, answered, loadError, retryLoad: load, actionError, setActionError,
         offline,
-        canView: allowed("parts.view"), canEdit: allowed("parts.edit"), canMake: allowed("parts.make"), canRelease: allowed("parts.release"),
+        canView: allowed("parts.view"), canEdit: allowed("parts.edit"), canMake: allowed("parts.make"),
         find, applyPart, runAction, progress, archive, restore, refreshSilently,
     }
 }

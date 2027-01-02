@@ -5,6 +5,7 @@ import { useOnboardedUser } from "@/contexts/authContext"
 import { addPartNote, deletePartNote, fetchPartNotes, resolvePartNote, type Part } from "@/lib/partsApi"
 import { can } from "@/lib/permissions"
 import { useQuestionDraft } from "@/lib/questionDrafts"
+import { scrollWithin } from "@/lib/scrollWithin"
 import type { PartBoard } from "@/lib/usePartBoard"
 
 const QUESTIONS: ThreadKind = {
@@ -36,7 +37,7 @@ export default function PartQuestions({ part, board, inputRef, onNotes }: {
     const linked = useSearchParams()[0].has("questions")
     useEffect(() => {
         if (!linked) return
-        const show = () => thread.current?.scrollIntoView?.({ block: "start" })
+        const show = () => scrollWithin(thread.current, "start")
         const timers = [setTimeout(show, 0), setTimeout(show, 600)]
         return () => timers.forEach(clearTimeout)
     }, [linked, part.id])

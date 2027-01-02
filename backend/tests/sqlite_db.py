@@ -29,6 +29,10 @@ class SqliteConn:
     async def fetchrow(self, sql: str, *args) -> dict | None:
         return next(iter(self._run(sql, args)), None)
 
+    async def fetchval(self, sql: str, *args):
+        row = await self.fetchrow(sql, *args)
+        return None if row is None else next(iter(row.values()))
+
     def connection(self):
         """A stand-in for ``db_connection`` that hands out this connection."""
         @asynccontextmanager

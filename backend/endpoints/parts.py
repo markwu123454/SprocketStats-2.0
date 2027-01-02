@@ -21,7 +21,6 @@ router = APIRouter()
 
 require_part_view = require_access(permissions="parts.view")
 require_part_edit = require_access(permissions="parts.edit")
-require_part_release = require_access(permissions="parts.release")
 # Which of these a progress update needs depends on the body; holding neither
 # is refused before anything is read.
 require_part_progress = require_access(permissions=["parts.make", "parts.edit"], permissions_mode="any")
@@ -33,7 +32,8 @@ PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "manual", "othe
 
 Stage = Literal["design", "ready", "making", "made", "installed"]
 
-_MAX_QTY = 100_000
+_MAX_QTY = db.MAX_QTY
+_STAGE_NAMES = {"design": "In design", "ready": "Ready", "making": "Making", "made": "Made", "installed": "Installed"}
 # Text limits. The number is indexed, and Postgres refuses an index row over
 # about 2700 bytes; the rest keep the list and bootstrap payloads sane.
 _MAX_LENGTHS = {"name": 200, "part_number": 100, "subsystem": 100, "material": 100, "notes": 5000}
@@ -110,14 +110,17 @@ class ProblemResolve(BaseModel):
 
 
 class PartProgress(BaseModel):
-    """Body for `POST /parts/{id}/progress`. `expected_stage` is the stage the
-    caller was looking at, so a change someone else made first isn't overwritten."""
+    """Body for `POST /parts/{id}/progress`. `expected_stage` and
+    `expected_qty_made` are what the caller was looking at, so a change someone
+    else made first isn't overwritten. `qty_delta` counts on top of it instead."""
 
     model_config = ConfigDict(extra="forbid")
 
     expected_stage: Stage
     stage: Stage | None = None
     qty_made: int | None = Field(None, ge=0, le=_MAX_QTY)
+    qty_delta: int | None = Field(None, ge=-_MAX_QTY, le=_MAX_QTY)
+    expected_qty_made: int | None = Field(None, ge=0, le=_MAX_QTY)
 
 
 def current_season(now: datetime | None = None) -> int:
@@ -281,6 +284,17 @@ async def part_detail(part_id: uuid.UUID, viewer: dict) -> dict:
 
 def _not_found() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Part not found")
+
+
+def _moved_on(error: db.StaleStageError, expected_stage: str) -> HTTPException:
+    """Say where the part is now: the page refreshes itself, so there is nothing to ask for."""
+    if error.stage is None:
+        return _conflict(error)
+    if error.stage != expected_stage:
+        detail = f"Someone already moved this part. It's at {_STAGE_NAMES[error.stage]} now."
+    else:
+        detail = f"Someone else counted this part. It's at {error.qty_made} made now."
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 def _conflict(error: db.PartError) -> HTTPException:
@@ -553,8 +567,10 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
     shop stage (anything past `ready`), and the quantity made, need `parts.make`.
     Starting it makes the caller the maker if nobody is.
     """
-    if body.stage is None and body.qty_made is None:
+    if body.stage is None and body.qty_made is None and not body.qty_delta:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to update")
+    if body.qty_delta is not None and (body.stage is not None or body.qty_made is not None):
+        raise _bad_request("Send a change to the count on its own")
 
     perms = get_permissions_for_role(user.get("role"))
     needed = set()
@@ -566,15 +582,20 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
             needed.add("parts.edit")
         if ends - {"design", "ready"}:
             needed.add("parts.make")
-    if body.qty_made is not None:
+    if body.qty_made is not None or body.qty_delta is not None:
         needed.add("parts.make")
     if not all(can(perms, path) for path in needed):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
 
     try:
-        row = await db.progress_part(part_id, body.expected_stage, body.stage, body.qty_made, user["sub"])
-    except (db.PartArchivedError, db.StaleStageError) as e:
+        row = await db.progress_part(
+            part_id, body.expected_stage, body.stage, body.qty_made, user["sub"],
+            body.qty_delta, body.expected_qty_made,
+        )
+    except db.PartArchivedError as e:
         raise _conflict(e)
+    except db.StaleStageError as e:
+        raise _moved_on(e, body.expected_stage)
     if row is None:
         raise _not_found()
     # Only out of design: going back from making is a correction, not news.
@@ -583,11 +604,23 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
         maker = await db.get_user(maker_id)
         if maker is not None and may_be_on_part(maker):
             push_notify.notify_part_ready(row, maker_id, user)
+    if _just_made(body, row):
+        push_notify.notify_parts_made(part_id, user)
     return row_to_part(row, user)
 
 
+def _just_made(body: PartProgress, row) -> bool:
+    """Whether this request is what finished the part (`row` is the part after it)."""
+    done = ("made", "installed")
+    if row["stage"] not in done:
+        return False
+    if body.qty_delta is not None:
+        return row["qty_made"] - body.qty_delta < row["qty_needed"] <= row["qty_made"]
+    return body.stage in done and body.expected_stage not in done
+
+
 @router.post("/{part_id}/archive")
-async def archive_part(part_id: uuid.UUID, user: dict = Depends(require_part_release)):
+async def archive_part(part_id: uuid.UUID, user: dict = Depends(require_part_edit)):
     """Archive a part. Parts are never deleted."""
     row = await db.set_part_archived(part_id, True)
     if row is None:
@@ -596,7 +629,7 @@ async def archive_part(part_id: uuid.UUID, user: dict = Depends(require_part_rel
 
 
 @router.post("/{part_id}/restore")
-async def restore_part(part_id: uuid.UUID, user: dict = Depends(require_part_release)):
+async def restore_part(part_id: uuid.UUID, user: dict = Depends(require_part_edit)):
     """Bring an archived part back, unless its number has been reused since."""
     try:
         row = await db.set_part_archived(part_id, False)

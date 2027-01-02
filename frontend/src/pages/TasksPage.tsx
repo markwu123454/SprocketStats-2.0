@@ -20,6 +20,7 @@ import { TASK_SORT_OPTIONS, compareDone, compareTasks, isOverdue, type TaskSort,
 import { useIsMobile } from "@/lib/useIsMobile"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
 import { useTaskBoard } from "@/lib/useTaskBoard"
+import { useSidePanelKeys } from "@/lib/useSidePanelKeys"
 import { focusRing, typeTitle } from "@/lib/uiClasses"
 
 type View = "mine" | "open" | "all"
@@ -181,6 +182,8 @@ export default function TasksPage() {
     const nothingShown = visible.length === 0
     const defaultBucket = bucket !== "all" ? bucket : (board.mySubteam ?? "general")
 
+    const panelRef = useSidePanelKeys(wide && openTask ? openTask.id : null,
+        id => document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(id)}"] > button`), () => open(null))
     const card = (t: Task) => (
         <TaskCard key={t.id} task={t} board={board} currentUserId={user.id}
             selected={openId === t.id} highlighted={highlightId === t.id}
@@ -321,7 +324,8 @@ export default function TasksPage() {
                     {/* Wide screens: details beside the board, even an empty one: claiming the last
                         unclaimed task takes it off the board while you're still looking at it. */}
                     {wide && openTask && (
-                        <aside aria-label="Task details" className="w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col"
+                        <aside ref={panelRef} tabIndex={-1} aria-label="Task details"
+                            className={`w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col ${focusRing}`}
                             style={{ maxHeight: "calc(var(--app-vh, 100dvh) - 7rem)" }}>
                             <div className="flex items-start gap-2 px-5 pt-4 pb-3 border-b theme-border">
                                 <h2 className={`flex-1 min-w-0 leading-snug theme-h1-color break-words ${typeTitle}`}>{openTask.title}</h2>
@@ -349,7 +353,7 @@ export default function TasksPage() {
                     <Plus size={21} />
                 </Button>
             )}
-            {creating && <TaskFormSheet mode="create" board={board} people={people} defaultBucket={defaultBucket} onClose={() => setCreating(false)} />}
+            {creating && <TaskFormSheet mode="create" board={board} people={people} defaultBucket={defaultBucket} onClose={() => setCreating(false)} onCreatedWithParts={open} />}
             {editing && <TaskFormSheet mode="edit" task={editing} board={board} people={people} defaultBucket={editing.bucket} onClose={() => setEditing(null)} />}
         </div>
     )
