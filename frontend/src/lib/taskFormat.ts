@@ -6,8 +6,12 @@ import type { Person, Task, TaskPriority, TaskStatus } from "@/lib/tasksApi"
 // never append an alpha suffix to it -- use `tintColor(DANGER_RED, pct)`.
 export const DANGER_RED = "var(--theme-danger)"
 
+/** An error whose message is already our own wording for people. */
+export class Explained extends Error {}
+
 /** Server detail written for people (a 4xx `detail`) is shown as-is; network failures and bare "HTTP n" fall back to our own copy. */
 export function failMessage(err: unknown, fallback: string): string {
+    if (err instanceof Explained) return err.message
     if (err instanceof Error && typeof (err as Error & { status?: number }).status === "number" && !err.message.startsWith("HTTP ")) return err.message
     return fallback
 }

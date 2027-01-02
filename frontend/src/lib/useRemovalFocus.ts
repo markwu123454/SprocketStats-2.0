@@ -5,9 +5,9 @@ import { useCallback, useEffect, useRef } from "react"
  * next row's, then the add button, then the first button of the panel around it.
  * Remove buttons carry `data-remove`.
  */
-export function useRemovalFocus(rows: unknown) {
+export function useRemovalFocus<Add extends HTMLElement = HTMLButtonElement>(rows: unknown) {
     const section = useRef<HTMLDivElement>(null)
-    const addButton = useRef<HTMLButtonElement>(null)
+    const addButton = useRef<Add>(null)
     const removed = useRef<{ index: number; button: HTMLElement; fallback: HTMLElement | null } | null>(null)
     useEffect(() => {
         const gone = removed.current
