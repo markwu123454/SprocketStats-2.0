@@ -8,6 +8,7 @@ import {
 } from "@/lib/partsApi"
 import { can } from "@/lib/permissions"
 import { failMessage } from "@/lib/taskFormat"
+import { claimUploads, onUploaded } from "@/lib/usePartUploads"
 
 const OFFLINE_ACTION = "Changing parts needs a connection."
 const POLL_MS = 30000
@@ -151,9 +152,10 @@ export function usePartBoard(): PartBoard {
 
     const applyPart = useCallback((updated: Part | PartWithTasks) => {
         changes.current++
-        // GET /parts/{id} adds the tasks; the list doesn't hold them.
-        const part: Part & { tasks?: unknown } = { ...updated }
+        // GET /parts/{id} adds the tasks and files; the list doesn't hold them.
+        const part: Part & { tasks?: unknown; files?: unknown } = { ...updated }
         delete part.tasks
+        delete part.files
         const archived = part.archived_at !== null
         const without = (list: Part[]) => list.filter(p => p.id !== part.id)
         const upsert = (list: Part[]) => list.some(p => p.id === part.id)
@@ -177,6 +179,15 @@ export function usePartBoard(): PartBoard {
         (id: string) => seeded?.find(p => p.id === id) ?? extras[id] ?? archivedParts?.find(p => p.id === id),
         [seeded, extras, archivedParts],
     )
+
+    useEffect(() => claimUploads(user.id), [user.id])
+    // A finished upload changes the part's drawing. Two can answer out of order.
+    const held = useRef(find)
+    useEffect(() => { held.current = find })
+    useEffect(() => onUploaded(part => {
+        const have = held.current(part.id)
+        if (!have || have.updated_at <= part.updated_at) applyPart(part)
+    }), [applyPart])
 
     function blockedOffline(): boolean {
         if (offline) setActionError(OFFLINE_ACTION)

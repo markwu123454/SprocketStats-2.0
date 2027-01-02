@@ -45,6 +45,12 @@ primary at the far end.
 footer, and list-screen create actions in a FAB at every width, hidden while a side panel it would cover is open. A form
 action never sits mid-content or scrolls away. See [forms](forms.md).
 
+## Open drawing
+
+`components/parts/OpenDrawing.tsx` is a link, not a `Button`: an accent border and a faint accent tint, so a part's
+drawing is the easiest thing to spot without adding a second filled button. `wide` at the top of a part's details;
+a 56x48px tile beside a row (never inside the row's own button). No drawing, offline or no storage: nothing.
+
 ## Decisions
 
 - **Filled accent is the primary.** The old rule called a surface-colored button with an
