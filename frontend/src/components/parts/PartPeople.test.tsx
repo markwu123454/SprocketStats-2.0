@@ -168,7 +168,11 @@ describe("designed by and made by", () => {
 
     it("scrolls to the questions from a question's push, and not otherwise", async () => {
         const scrolled = vi.fn()
-        Element.prototype.scrollIntoView = function () { if (this.querySelector("textarea[aria-label='Ask or answer']") && !this.matches("li")) scrolled() }
+        // The sheet's own scroller, not scrollIntoView, which would move what's behind it too.
+        Object.defineProperty(Element.prototype, "scrollTop", {
+            configurable: true, get: () => 0,
+            set(this: Element) { if (this.querySelector("textarea[aria-label='Ask or answer']")) scrolled() },
+        })
         try {
             await open()
             expect(scrolled).not.toHaveBeenCalled()
@@ -177,7 +181,7 @@ describe("designed by and made by", () => {
             await open({}, "&questions=1")
             expect(scrolled).toHaveBeenCalled()
         } finally {
-            delete (Element.prototype as Partial<Element>).scrollIntoView
+            delete (Element.prototype as Partial<Element>).scrollTop
         }
     })
 

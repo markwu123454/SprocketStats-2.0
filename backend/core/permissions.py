@@ -53,12 +53,12 @@ STUDENT_EMAIL_DOMAIN = "stu.wvusd.org"
 #   * `tasks.view` -- read the task board; `tasks.participate` -- create,
 #     claim, join, move, review and comment on tasks; `tasks.assign` -- the
 #     authority set (see `has_task_authority`).
-#   * `parts.view` -- read parts; `parts.edit` -- create and edit them;
-#     and mark them ready to make; `parts.make` -- record shop progress;
-#     `parts.release` -- archive and restore. Linking parts to a task also
-#     follows the task's own rules. Any member who takes part in tasks may be a
-#     part's designer, maker or helper, hand either role on and write on the part
-#     (see `may_be_on_part`); `parts.release` also adds or removes other helpers,
+#   * `parts.view` -- read parts; `parts.edit` -- create, edit, archive and
+#     restore them, and mark them ready to make; `parts.make` -- record shop
+#     progress. Linking parts to a task also follows the task's own rules. Any
+#     member who takes part in tasks may be a part's designer, maker or helper,
+#     hand either role on and write on the part
+#     (see `may_be_on_part`); `parts.release` adds or removes other helpers,
 #     deletes other people's notes and hands on an installed part.
 # Visitors need no approval, so anyone with a Google account can be one: their
 # policy grants none of the above.

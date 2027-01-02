@@ -1,6 +1,6 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
-import { Pencil, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Dropdown from "@/components/ui/Dropdown"
 import TaskParts from "@/components/parts/TaskParts"
@@ -17,7 +17,7 @@ import {
 } from "@/lib/tasksApi"
 import { DANGER_RED, assigneeOptions, formatPosted, rowDue, type SettableStatus } from "@/lib/taskFormat"
 import type { TaskBoard } from "@/lib/useTaskBoard"
-import { focusRing, typeH2 } from "@/lib/uiClasses"
+import { compactButtonClass, focusRing, typeH2 } from "@/lib/uiClasses"
 
 const labelClass = `${typeH2} theme-subtext-color`
 const DROPDOWN_TRIGGER = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-11 md:min-h-10 text-sm w-full"
@@ -47,6 +47,9 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
     const isFinisher = task.finished_by === user.id
     const canReview = writable && review && (!isFinisher || board.canAssign)
     const due = rowDue(task, board.todayMs)
+    const [linking, setLinking] = useState(false)
+    const usesParts = task.uses_parts || task.part_count > 0 || linking
+    const canView = can(user.permissions, "parts.view")
 
     return (
         <div className="flex flex-col gap-5">
@@ -153,7 +156,14 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
                 onLeave={() => void run(() => leaveTask(task.id))}
             />
 
-            {(task.uses_parts || task.part_count > 0) && can(user.permissions, "parts.view") && <TaskParts task={task} board={board} user={user} />}
+            {/* A task that doesn't use parts has no section for them, only a way to start one. */}
+            {canView && (usesParts ? <TaskParts task={task} board={board} user={user} startLinking={linking} />
+                : writable && !done && can(user.permissions, "tasks.participate") && (
+                    <button type="button" onClick={() => setLinking(true)}
+                        className={`self-start ${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
+                        <Plus size={14} aria-hidden="true" />Link part
+                    </button>
+                ))}
 
             <div className="border-t theme-border pt-4">
                 <NotesThread

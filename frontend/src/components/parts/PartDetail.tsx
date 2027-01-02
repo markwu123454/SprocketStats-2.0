@@ -5,6 +5,7 @@ import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
+import NumberEntry from "@/components/inventory/NumberEntry"
 import PartSpares from "@/components/inventory/PartSpares"
 import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
@@ -12,9 +13,11 @@ import PartPeople from "@/components/parts/PartPeople"
 import PartQuestions from "@/components/parts/PartQuestions"
 import PartTasks from "@/components/parts/PartTasks"
 import { countChange, nextStep, stageChoices } from "@/lib/partRules"
-import { PROCESS_LABEL, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
+import { PROCESS_LABEL, STAGE_LABEL, type Part, type ProgressChange, type PartStage } from "@/lib/partsApi"
+import { scrollWithin } from "@/lib/scrollWithin"
 import { DANGER_RED, MONTHS } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
+import { useRefocus } from "@/lib/useRefocus"
 import { useSettled } from "@/lib/useSettled"
 import { focusRing, typeH2, typeTitle } from "@/lib/uiClasses"
 
@@ -46,16 +49,23 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     // The ref refuses a second press before the first has rendered.
     const busy = useRef(false)
     const plus = useRef<HTMLButtonElement>(null)
-    async function save(change: { stage?: PartStage; qty_made?: number }) {
+    // The count as it was when typing began, so one made meanwhile isn't written over.
+    const [typedOver, setTypedOver] = useState<number | null>(null)
+    const [countRow, refocus] = useRefocus<HTMLDivElement>()
+    const closeCount = () => {
+        refocus("[data-recount]")
+        setTypedOver(null)
+    }
+    async function save(change: ProgressChange) {
         if (busy.current) return
         busy.current = true
         setSaving(true)
         const pressed = document.activeElement
-        await board.progress(part, change)
+        const saved = await board.progress(part, change)
         busy.current = false
         setSaving(false)
         // Minus is disabled at none, which would drop the focus that was on it.
-        if (change.qty_made === 0 && pressed?.getAttribute("aria-label") === "One fewer made") plus.current?.focus()
+        if (saved?.qty_made === 0 && pressed?.getAttribute("aria-label") === "One fewer made") plus.current?.focus()
     }
 
     const facts: [string, ReactNode][] = [
@@ -72,7 +82,7 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const question = useRef<HTMLTextAreaElement>(null)
     // Focused in the tap itself, or a phone won't raise its keyboard.
     const ask = () => {
-        question.current?.scrollIntoView?.({ block: "center" })
+        scrollWithin(question.current, "center")
         question.current?.focus({ preventScroll: true })
     }
     // The newest open problem's text, once the thread has loaded. The line is there before it,
@@ -83,7 +93,7 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const showProblem = () => {
         const target = (problem && body.current?.querySelector<HTMLElement>(`[data-note-id="${problem.id}"]`))
             || body.current?.querySelector<HTMLElement>("[data-questions]")
-        target?.scrollIntoView?.({ block: "center" })
+        scrollWithin(target, "center")
         target?.focus({ preventScroll: true })
     }
     const people = <PartPeople part={part} board={board} onAsk={ask} />
@@ -120,14 +130,25 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                             {next.label}
                         </Button>
                     )}
-                    <div className={`flex items-center gap-2 ${canCount ? "min-h-11" : ""}`}>
-                        <span className="flex-1 text-sm theme-text">{count}</span>
-                        {canCount && (
+                    <div ref={countRow} className={`flex items-center gap-2 ${canCount ? "min-h-11" : ""}`}>
+                        {!canCount ? <span className="flex-1 text-sm theme-text">{count}</span> : typedOver !== null ? (
+                            <NumberEntry className="flex-1 min-w-0" label="How many are made" initial={typedOver ? String(typedOver) : ""}
+                                onCancel={closeCount} onSave={n => {
+                                    closeCount()
+                                    if (n !== typedOver) void save({ ...countChange(part, n), expected_qty_made: typedOver })
+                                }} />
+                        ) : (
                             <>
+                                <div className="flex-1 min-w-0">
+                                    <button type="button" data-recount onClick={() => setTypedOver(part.qty_made)}
+                                        className={`min-h-11 -ml-2 px-2 rounded-lg text-left text-sm theme-text underline decoration-dotted underline-offset-4 cursor-pointer ${focusRing}`}>
+                                        {count}
+                                    </button>
+                                </div>
                                 <Button variant="icon" aria-label="One fewer made" className={`border theme-outline ${WAITING}`} disabled={part.qty_made <= 0} aria-disabled={saving}
-                                    onClick={() => void save(countChange(part, part.qty_made - 1))}><Minus size={16} aria-hidden="true" /></Button>
+                                    onClick={() => void save({ qty_delta: -1 })}><Minus size={16} aria-hidden="true" /></Button>
                                 <Button ref={plus} variant="icon" aria-label="One more made" className={`border theme-outline ${WAITING}`} aria-disabled={saving}
-                                    onClick={() => void save(countChange(part, part.qty_made + 1))}><Plus size={16} aria-hidden="true" /></Button>
+                                    onClick={() => void save({ qty_delta: 1 })}><Plus size={16} aria-hidden="true" /></Button>
                             </>
                         )}
                     </div>
@@ -170,10 +191,10 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                     {archived && <span>Archived</span>}
                 </div>
                 {archived ? (
-                    board.canRelease && <Button variant="outlined" className="self-end" onClick={() => void board.restore(part)}>Restore</Button>
-                ) : (board.canRelease || board.canEdit) && (
+                    board.canEdit && <Button variant="outlined" className="self-end" onClick={() => void board.restore(part)}>Restore</Button>
+                ) : board.canEdit && (
                     <div className="flex items-center justify-between gap-2">
-                        {board.canRelease && <Button variant="danger" className="-ml-4" onClick={() => void board.archive(part)}>Archive</Button>}
+                        <Button variant="danger" className="-ml-4" onClick={() => void board.archive(part)}>Archive</Button>
                         {board.canEdit && <Button variant="outlined" className="ml-auto" onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit</Button>}
                     </div>
                 )}

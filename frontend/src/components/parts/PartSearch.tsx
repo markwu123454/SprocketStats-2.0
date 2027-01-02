@@ -215,7 +215,8 @@ export default function PartSearch({ board, chosen, extra = [], full = false, on
             </div>
             {open && (held ? <p className="text-xs theme-subtext-color">Already linked.</p>
                 : waiting && preferred < 0 ? <p role="status" className="text-xs theme-subtext-color">Loading parts…</p>
-                : count === 0 && <p className="text-xs theme-subtext-color">{full ? `${MAX_PARTS} parts is the most at once.` : "No parts match."}</p>)}
+                : count === 0 && <p className="text-xs theme-subtext-color">{full ? `${MAX_PARTS} parts is the most at once.`
+                    : onCreate ? "No parts match." : "No parts match. Ask CAD or manufacturing to add it."}</p>)}
             {board.loadError && <p className="text-xs theme-subtext-color">{board.loadError} <Button variant="text" onClick={() => void board.retryLoad()}>Try again</Button></p>}
             {failures.map(f => (
                 <div key={f.name} className="flex items-center gap-2">

@@ -4,7 +4,7 @@ import { handOffPart, type Part, type ProgressChange } from "@/lib/partsApi"
 import { failMessage } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
 
-const UNDO_MS = 6000
+export const UNDO_MS = 6000
 
 interface State {
     /** `after` is null while a save is on its way. */

@@ -25,7 +25,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import db
-from core.permissions import absence_push_roles
+from core.permissions import absence_push_roles, may_be_on_part
 from db.push import VAPID_PRIVATE_KEY
 from db.push_outbox import OutboxPush
 
@@ -307,6 +307,27 @@ def notify_part_ready(part, maker_id: str, actor: dict) -> None:
     if maker_id == actor["sub"]:
         return
     _queue_part_push(part, maker_id, "Ready to make", f"{part['name']} is ready to make")
+
+
+async def queue_parts_made_push(part_id, actor_id: str) -> None:
+    """Tell the owner of each task this part finished that it can go to review."""
+    if not VAPID_PRIVATE_KEY:
+        return
+    try:
+        for task in await db.list_finished_tasks(part_id):
+            owner_id = task["owner_id"]
+            owner = await db.get_user(owner_id) if owner_id and owner_id != actor_id else None
+            if owner is not None and may_be_on_part(owner):
+                await queue_push(
+                    [owner_id], "part_update", "All parts made", f"“{task['title']}” can go to review",
+                    f"/tasks?task={task['id']}", f"task-parts-{task['id']}",
+                )
+    except Exception as e:
+        logger.warning("parts made push failed: %s", e)
+
+
+def notify_parts_made(part_id, actor: dict) -> None:
+    fire_and_forget(queue_parts_made_push(part_id, actor["sub"]))
 
 
 # Uploading several files, or several versions in a row, is one change to the shop.

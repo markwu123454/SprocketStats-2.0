@@ -17,7 +17,8 @@ import { failMessage } from "@/lib/taskFormat"
 import { useHeldOrder } from "@/lib/useHeldOrder"
 import { useInventory } from "@/lib/useInventory"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
-import { typeTitle } from "@/lib/uiClasses"
+import { focusRing, typeTitle } from "@/lib/uiClasses"
+import { useSidePanelKeys } from "@/lib/useSidePanelKeys"
 
 const GONE = "That item doesn't exist any more."
 
@@ -98,6 +99,8 @@ export default function InventoryView() {
     const listLoading = showArchived ? inventory.archivedItems === null && !inventory.archivedError : loading
     const listError = showArchived ? inventory.archivedError : loadError
     const panel = wide && openItem
+    const panelRef = useSidePanelKeys(panel ? panel.id : null,
+        id => document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] button[data-name]`), () => open(null))
     const typed = query.trim()
 
     /** Makes the thing just searched for and leaves the cursor in its quantity. */
@@ -201,7 +204,8 @@ export default function InventoryView() {
                 </div>
 
                 {panel && (
-                    <aside aria-label="Item details" className="w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col"
+                    <aside ref={panelRef} tabIndex={-1} aria-label="Item details"
+                        className={`w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col ${focusRing}`}
                         style={{ maxHeight: "calc(var(--app-vh, 100dvh) - 7rem)" }}>
                         <div className="flex items-start gap-2 px-5 pt-4 pb-3 border-b theme-border">
                             <h2 className={`flex-1 min-w-0 leading-snug theme-h1-color wrap-anywhere ${typeTitle}`}>{panel.name}</h2>

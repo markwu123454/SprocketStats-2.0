@@ -135,14 +135,21 @@ class PartsStore(FakeStore):
         p.update(fields)
         return self._joined_part(p)
 
-    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id):
+    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id,
+                            qty_delta=None, expected_qty_made=None):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
         if p["archived_at"] is not None:
             raise db.PartArchivedError
-        if p["stage"] != expected_stage:
-            raise db.StaleStageError
+        if qty_delta is not None:
+            if p["stage"] == "design":
+                raise db.StaleStageError(p["stage"], p["qty_made"])
+            expected_stage = p["stage"]
+            qty_made = max(p["qty_made"] + qty_delta, 0)
+            stage = parts_db.stage_after_count(expected_stage, p["qty_made"], qty_made, p["qty_needed"])
+        elif p["stage"] != expected_stage or expected_qty_made not in (None, p["qty_made"]):
+            raise db.StaleStageError(p["stage"], p["qty_made"])
         quantity = p["qty_made"] if qty_made is None else qty_made
         if stage == "made" and p["stage"] != "made":
             quantity = max(quantity, p["qty_needed"])
@@ -263,7 +270,7 @@ def test_every_role_has_the_documented_part_permissions(role):
 
 @pytest.mark.parametrize("role", list(ROLE_DEFINITIONS))
 def test_every_route_enforces_the_permissions(app, store, role):
-    view, edit, make, release = _expected_flags(role)
+    view, edit, make, _release = _expected_flags(role)
     user = _user(role)
     design = store.add_part()
     ready = store.add_part(stage="ready")
@@ -279,8 +286,8 @@ def test_every_route_enforces_the_permissions(app, store, role):
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "qty_made": 1}), make)
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "stage": "making"}), make)
     expect(client.post(f"/parts/{design}/progress", json={"expected_stage": "design", "stage": "ready"}), edit)
-    expect(client.post(f"/parts/{design}/archive"), release)
-    expect(client.post(f"/parts/{design}/restore"), release)
+    expect(client.post(f"/parts/{design}/archive"), edit)
+    expect(client.post(f"/parts/{design}/restore"), edit)
 
 
 def test_alumni_are_read_only(app, store):
@@ -939,3 +946,141 @@ async def test_stage_and_quantity_made_cannot_be_written_as_fields():
             await create_part({column: "x"}, "someone")
     with pytest.raises(ValueError):
         await update_part(uuid.uuid4(), {})
+
+
+# ── Counting and quantities that change under someone ───────────────────
+
+def test_two_people_counting_both_count(app, store):
+    part = store.add_part(stage="making", qty_needed=10, qty_made=3)
+    first = _progress(app, SHOP, part, expected_stage="making", qty_made=5, expected_qty_made=3)
+    assert first.json()["qty_made"] == 5
+    # The second screen still says 3: its step counts on top.
+    assert _progress(app, SHOP, part, expected_stage="making", qty_delta=1).json()["qty_made"] == 6
+
+
+@pytest.mark.parametrize("body, detail", [
+    ({"expected_stage": "making", "qty_made": 4, "expected_qty_made": 3},
+     "Someone else counted this part. It's at 5 made now."),
+    ({"expected_stage": "ready", "stage": "making"}, "Someone already moved this part. It's at Making now."),
+])
+def test_a_stale_count_or_stage_is_refused_and_says_what_happened(app, store, body, detail):
+    part = store.add_part(stage="making", qty_needed=10, qty_made=5)
+    resp = _progress(app, SHOP, part, **body)
+    assert (resp.status_code, resp.json()["detail"]) == (409, detail)
+    assert store.parts[part]["qty_made"] == 5
+
+
+def test_a_counting_step_needs_make_and_travels_alone(app, store):
+    part = store.add_part(stage="making", qty_needed=10, qty_made=5)
+    assert _progress(app, CAD, part, expected_stage="making", qty_delta=1).status_code == 403
+    assert _progress(app, SHOP, part, expected_stage="making", qty_delta=1, qty_made=2).status_code == 400
+    assert _progress(app, SHOP, part, expected_stage="making", qty_delta=0).status_code == 400
+
+
+@pytest.mark.parametrize("stage, made, delta, stored", [
+    ("ready", 0, 1, ("making", 1)),
+    ("making", 3, 1, ("made", 4)),
+    ("made", 4, -1, ("making", 3)),
+    ("installed", 4, -1, (None, 3)),
+    ("making", 0, -1, (None, 0)),
+])
+async def test_a_step_is_added_under_the_lock_and_moves_the_stage(monkeypatch, stage, made, delta, stored):
+    locked = {"stage": stage, "qty_made": made, "qty_needed": 4, "maker_id": "someone", "archived_at": None}
+    written = []
+
+    class Conn(FakeConnection):
+        async def fetchrow(self, query, *args):
+            return locked
+
+        async def fetchval(self, query, *args):
+            return False
+
+        async def execute(self, query, *args):
+            written.append(args)
+
+    monkeypatch.setattr(parts_db, "db_connection", SqliteConn.connection(Conn()))
+    monkeypatch.setattr(parts_db, "get_part", AsyncMock())
+    # What the caller saw is out of date, and doesn't matter to a step.
+    await parts_db.progress_part("p", "ready", None, None, "u", qty_delta=delta)
+    assert written == [("p", stage, *stored)]
+
+
+async def test_a_step_is_refused_on_a_part_sent_back_to_design(monkeypatch):
+    class Conn(FakeConnection):
+        async def fetchrow(self, query, *args):
+            return {"stage": "design", "qty_made": 0, "qty_needed": 1, "archived_at": None}
+
+    monkeypatch.setattr(parts_db, "db_connection", SqliteConn.connection(Conn()))
+    with pytest.raises(db.StaleStageError):
+        await parts_db.progress_part("p", "making", None, None, "u", qty_delta=1)
+
+
+@pytest.mark.parametrize("stage, needed, raised_to, after", [
+    ("made", 4, 8, "making"),
+    ("installed", 4, 8, "installed"),
+    # Spares already cover it.
+    ("made", 2, 4, "made"),
+    # Saved again without raising it: a count corrected by hand stays as it is.
+    ("made", 8, 8, "made"),
+])
+async def test_needing_more_of_a_made_part_sends_it_back_to_the_shop(monkeypatch, stage, needed, raised_to, after):
+    conn = SqliteConn("CREATE TABLE parts (id TEXT, stage TEXT, qty_needed INT, qty_made INT, "
+                      "updated_at TEXT, archived_at TEXT)")
+    conn.raw.create_function("now", 0, lambda: "now")
+    conn.raw.execute("INSERT INTO parts VALUES ('p', ?, ?, 4, 'then', NULL)", (stage, needed))
+    monkeypatch.setattr(parts_db, "db_connection", SqliteConn.connection(conn))
+    monkeypatch.setattr(parts_db, "get_part", AsyncMock())
+    await update_part("p", {"qty_needed": raised_to})
+    assert conn.raw.execute("SELECT stage FROM parts").fetchone()[0] == after
+
+
+# ── Telling a task's owner that all its parts are made ──────────────────
+
+@pytest.mark.parametrize("before, body, told", [
+    ({"stage": "making"}, {"expected_stage": "making", "stage": "made"}, True),
+    ({"stage": "making", "qty_needed": 3, "qty_made": 2}, {"expected_stage": "making", "qty_delta": 1}, True),
+    # Counted past what is needed, or not there yet: nothing was finished.
+    ({"stage": "made", "qty_needed": 3, "qty_made": 3}, {"expected_stage": "made", "qty_delta": 1}, False),
+    ({"stage": "making", "qty_needed": 3, "qty_made": 1}, {"expected_stage": "making", "qty_delta": 1}, False),
+    ({"stage": "made", "qty_made": 1}, {"expected_stage": "made", "stage": "installed"}, False),
+    ({"stage": "ready"}, {"expected_stage": "ready", "stage": "making"}, False),
+])
+def test_only_finishing_a_part_looks_for_finished_tasks(app, store, monkeypatch, before, body, told):
+    asked = []
+    monkeypatch.setattr(push_notify, "notify_parts_made", lambda part_id, actor: asked.append(str(part_id)))
+    part = store.add_part(**before)
+    assert _as(app, CAPTAIN).post(f"/parts/{part}/progress", json=body).status_code == 200
+    assert asked == ([part] if told else [])
+
+
+@pytest.mark.parametrize("assignee, actor, told", [
+    ("owner", "maker", ["owner"]),
+    (None, "maker", ["creator"]),
+    ("owner", "owner", []),
+    ("banned", "maker", []),
+])
+async def test_the_owner_of_a_finished_task_is_told(monkeypatch, assignee, actor, told):
+    conn = SqliteConn("CREATE TABLE tasks (id TEXT, title TEXT, status TEXT, assignee_id TEXT, created_by TEXT);"
+                      "CREATE TABLE parts (id TEXT, stage TEXT, archived_at TEXT);"
+                      "CREATE TABLE task_parts (task_id TEXT, part_id TEXT)")
+    conn.raw.executemany("INSERT INTO parts VALUES (?, ?, ?)", [
+        ("p", "made", None), ("fitted", "installed", None), ("gone", "design", "then"), ("open", "making", None)])
+    conn.raw.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, 'creator')", [
+        ("all", "Arm", "doing", assignee), ("some", "Base", "doing", assignee), ("sent", "Claw", "review", assignee)])
+    conn.raw.executemany("INSERT INTO task_parts VALUES (?, ?)", [
+        ("all", "p"), ("all", "fitted"), ("all", "gone"), ("some", "p"), ("some", "open"), ("sent", "p")])
+    monkeypatch.setattr(parts_db, "db_connection", SqliteConn.connection(conn))
+    monkeypatch.setattr(push_notify, "VAPID_PRIVATE_KEY", "key")
+    sent = []
+
+    async def queue(*args):
+        sent.append(args)
+
+    async def get_user(user_id):
+        return {"role": "cad_member", "banned_at": "then" if user_id == "banned" else None,
+                "approved_by": None, "onboarding_complete": True}
+
+    monkeypatch.setattr(push_notify, "queue_push", queue)
+    monkeypatch.setattr(db, "get_user", get_user)
+    await push_notify.queue_parts_made_push("p", actor)
+    assert [(args[0], args[4]) for args in sent] == [([who], "/tasks?task=all") for who in told]

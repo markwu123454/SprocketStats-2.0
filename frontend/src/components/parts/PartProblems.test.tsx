@@ -62,7 +62,10 @@ describe("problems in a part's questions", () => {
     it("reports what's typed, and counts the note and the problem together", async () => {
         mocks.addPartNote.mockResolvedValue(note({ author_id: "u1" }))
         await render()
-        expect(button("Report a problem")!.disabled).toBe(true)
+        // Never greyed out: with nothing typed it goes to the field and sends nothing.
+        await click("Report a problem")
+        expect(document.activeElement).toBe(host.querySelector("textarea"))
+        expect(mocks.addPartNote).not.toHaveBeenCalled()
         await write("Bore is over")
         await click("Report a problem")
         expect(mocks.addPartNote).toHaveBeenCalledWith("p1", "Bore is over", true)

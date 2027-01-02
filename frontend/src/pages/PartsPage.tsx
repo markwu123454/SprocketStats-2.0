@@ -27,6 +27,7 @@ import { PART_SORTS, asPartSort, groupParts, queueParts, type PartSort } from "@
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { useKeepFocus } from "@/lib/useKeepFocus"
+import { useSidePanelKeys } from "@/lib/useSidePanelKeys"
 import { useStepUndo } from "@/lib/useStepUndo"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
 import { focusRing, typeTitle } from "@/lib/uiClasses"
@@ -90,7 +91,7 @@ function PartsList() {
     const view = viewOf(params, user.permissions)
     // The shop's queue has its own order and only two stages, so no stage filter, sort or archive.
     const queue = view === "make"
-    const showArchived = wantArchived && board.canRelease && !queue
+    const showArchived = wantArchived && board.canEdit && !queue
     const showAll = () => setParams(prev => {
         const next = new URLSearchParams(prev)
         next.set("view", "all")
@@ -181,6 +182,8 @@ function PartsList() {
     const listError = showArchived ? board.archivedError : loadError
     const retry = showArchived ? board.loadArchived : board.retryLoad
     const panel = wide && openPart
+    const panelRef = useSidePanelKeys(panel ? panel.id : null,
+        id => list.current?.querySelector<HTMLElement>(`[data-part-id="${CSS.escape(id)}"] button`), () => open(null))
 
     const stageFilter = (
         <Dropdown value={active.stage} onChange={v => set({ stage: v as PartFilters["stage"] })} label="Stage" triggerClassName={`${CONTROL} w-full`} options={STAGE_OPTIONS} />
@@ -232,7 +235,7 @@ function PartsList() {
                         <Dropdown value={active.subsystem} onChange={v => set({ subsystem: v })} label="Subsystem" triggerClassName={`${CONTROL} w-full`}
                             options={[{ value: "", label: "All subsystems" }, ...subsystems.map(s => ({ value: s, label: s }))]} />
                     </div>
-                    {board.canRelease && !queue && (
+                    {board.canEdit && !queue && (
                         <label className="flex items-center gap-2 text-sm theme-text cursor-pointer min-h-11">
                             <Checkbox checked={showArchived} onChange={() => setWantArchived(v => !v)} />
                             Show archived
@@ -303,13 +306,14 @@ function PartsList() {
                 </div>
 
                 {panel && (
-                    <aside aria-label="Part details" className="w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col"
+                    <aside ref={panelRef} tabIndex={-1} aria-label="Part details"
+                        className={`w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col ${focusRing}`}
                         style={{ maxHeight: "calc(var(--app-vh, 100dvh) - 7rem)" }}>
                         <div className="flex items-start gap-2 px-5 pt-4 pb-3 border-b theme-border">
                             <h2 className={`flex-1 min-w-0 leading-snug theme-h1-color break-words ${typeTitle}`}>{panel.name}</h2>
                             <Button variant="icon" aria-label="Close part details" onClick={() => open(null)}><X size={18} /></Button>
                         </div>
-                        <div className="flex-1 min-h-0 overflow-y-auto theme-scrollbar px-5 py-4">
+                        <div data-sheet-scroller className="flex-1 min-h-0 overflow-y-auto theme-scrollbar px-5 py-4">
                             <PartDetail key={panel.id} part={panel} board={board} onEdit={() => setEditingId(panel.id)} />
                         </div>
                         {actionError && (

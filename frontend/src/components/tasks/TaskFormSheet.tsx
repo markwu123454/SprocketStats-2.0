@@ -39,9 +39,11 @@ export interface TaskFormSheetProps {
     people: Person[]
     defaultBucket: string
     onClose: () => void
+    /** A new task that uses parts, once saved: adding them is what comes next. */
+    onCreatedWithParts?: (task: Task) => void
 }
 
-export default function TaskFormSheet({ mode, task, board, people, defaultBucket, onClose }: TaskFormSheetProps) {
+export default function TaskFormSheet({ mode, task, board, people, defaultBucket, onClose, onCreatedWithParts }: TaskFormSheetProps) {
     const formId = useId()
     const titleId = useId()
     const titleErrorId = useId()
@@ -130,6 +132,7 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
                 const created = await createTask(input)
                 board.applyTask(created)
                 onClose()
+                if (created.uses_parts) onCreatedWithParts?.(created)
                 // handleClaim (rather than a bare claimTask call) so a claim
                 // collision on a just-created task still gets the same 409
                 // handling + silent refresh every other claim path gets.

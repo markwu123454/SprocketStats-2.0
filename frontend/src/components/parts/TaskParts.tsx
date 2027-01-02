@@ -21,23 +21,39 @@ import { useFileDrop } from "@/lib/useFileDrop"
 import { useKeepFocus } from "@/lib/useKeepFocus"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { useRemovalFocus } from "@/lib/useRemovalFocus"
-import { useStepUndo } from "@/lib/useStepUndo"
+import { useSettled } from "@/lib/useSettled"
+import { UNDO_MS, useStepUndo } from "@/lib/useStepUndo"
 import { useTaskDrawings } from "@/lib/useTaskDrawings"
 import type { TaskBoard } from "@/lib/useTaskBoard"
 import { compactButtonClass, focusRing, typeH2, waitingClass } from "@/lib/uiClasses"
 
 /** The Parts section of a task's details. Only for people who may view parts. */
-export default function TaskParts({ task, board, user }: { task: Task; board: TaskBoard; user: OnboardedUser }) {
+export default function TaskParts({ task, board, user, startLinking = false }: {
+    task: Task
+    board: TaskBoard
+    user: OnboardedUser
+    /** Open with the Link part field ready to type in. */
+    startLinking?: boolean
+}) {
     const partBoard = usePartBoard()
     const [rows, setRows] = useState<Part[] | null>(null)
     const [failed, setFailed] = useState(false)
     const [attempt, setAttempt] = useState(0)
     const [openId, setOpenId] = useState<string | null>(null)
-    const [adding, setAdding] = useState(false)
+    const [adding, setAdding] = useState(startLinking)
     // Parts made here, which the part board may not list yet.
     const [madeHere, setMadeHere] = useState<Part[]>([])
     const [marking, setMarking] = useState(false)
     const markingNow = useRef(false)
+    // What the last "Mark all ready" moved, while it can still be taken back.
+    const [marked, setMarked] = useState<string[]>([])
+    useEffect(() => {
+        if (!marked.length || marking) return
+        const timer = setTimeout(() => setMarked([]), UNDO_MS)
+        return () => clearTimeout(timer)
+    }, [marked, marking])
+    // So a double tap on one label doesn't press the other.
+    const settled = useSettled(`${marked.length > 0}|${marking}`)
     const [busy, setBusy] = useState(false)
     // One link at a time: two answers out of order could drop a part.
     const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -172,11 +188,13 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         board.setActionError(null)
         const missed: string[] = []
         const movedOn: Part[] = []
+        const moved: string[] = []
         for (const part of parts) {
             // Its own button is already on the way.
             if (steps.saving(part.id)) continue
             try {
                 partBoard.applyPart(await progressPart(part.id, "design", { stage: "ready" }))
+                moved.push(part.id)
             } catch (err) {
                 if ((err as { status?: number }).status === 409) movedOn.push(part)
                 else missed.push(part.name)
@@ -189,10 +207,38 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         }
         if (missed.length) board.setActionError(`Couldn't mark ${missed.join(", ")} ready.`)
         if (missed.length || movedOn.length) {
-            void partBoard.refreshSilently()
-            version.current++
-            setAttempt(n => n + 1)
+            reload()
         }
+        setMarked(moved)
+        markingNow.current = false
+        setMarking(false)
+    }
+
+    const reload = () => {
+        void partBoard.refreshSilently()
+        version.current++
+        setAttempt(n => n + 1)
+    }
+
+    /** Back to design, only what this moved and what is still ready. */
+    async function undoMarked(parts: Part[]) {
+        if (markingNow.current) return
+        markingNow.current = true
+        setMarking(true)
+        board.setActionError(null)
+        const missed: string[] = []
+        let movedOn = false
+        for (const part of parts) {
+            try {
+                partBoard.applyPart(await progressPart(part.id, "ready", { stage: "design" }))
+            } catch (err) {
+                if ((err as { status?: number }).status === 409) movedOn = true
+                else missed.push(part.name)
+            }
+        }
+        if (missed.length) board.setActionError(`Couldn't move ${missed.join(", ")} back to design.`)
+        if (missed.length || movedOn) reload()
+        setMarked([])
         markingNow.current = false
         setMarking(false)
     }
@@ -226,6 +272,9 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     }
 
     const inDesign = partBoard.canEdit ? shown?.filter(p => p.stage === "design") ?? [] : []
+    const takeBack = partBoard.canEdit && !marking ? shown?.filter(p => p.stage === "ready" && marked.includes(p.id)) ?? [] : []
+    // One button throughout, so it keeps the focus as its label changes.
+    const markAll = partBoard.canEdit && (marking || takeBack.length > 0 || inDesign.length > 1)
     const allMade = !offline && !!total && made === total && (task.status === "todo" || task.status === "doing")
         && !board.readOnly && board.canChangeStatus(task)
 
@@ -303,7 +352,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                 <PartSearch board={partBoard} chosen={shown ?? []} extra={madeHere} onPick={link}
                     onCreate={partBoard.canEdit ? create : undefined} onDone={closeSearch} onFailed={board.setActionError} />
             ) : null)}
-            {!pending && ((canLink && !adding) || inDesign.length > 1) && (
+            {!pending && ((canLink && !adding) || markAll) && (
                 <div className="flex flex-wrap gap-x-2 gap-y-3 mt-1">
                     {canLink && !adding && (
                         <button ref={addButton} type="button" onClick={() => setAdding(true)}
@@ -314,10 +363,11 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                     {drawings.take && (
                         <FileButton compact onFiles={drawings.take}><Upload size={14} aria-hidden="true" />Upload drawings</FileButton>
                     )}
-                    {inDesign.length > 1 && (
-                        <button type="button" aria-disabled={marking} onClick={() => void markAllReady(inDesign)}
+                    {markAll && (
+                        <button type="button" aria-disabled={marking}
+                            onClick={() => { if (settled()) void (takeBack.length ? undoMarked(takeBack) : markAllReady(inDesign)) }}
                             className={`${compactButtonClass} ${waitingClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                            Mark all ready
+                            {takeBack.length ? "Undo" : "Mark all ready"}
                         </button>
                     )}
                 </div>
