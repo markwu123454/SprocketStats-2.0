@@ -8,8 +8,8 @@ Code only. Bucket creation, secrets, installing the add-in and team rollout are 
 | --- | --- | --- |
 | 1A | Parts and task links: backend | none |
 | 1B | Parts page, task UI, navigation | 1A |
-| 2A | Drawings and revisions: backend | 1A |
-| 2B | Drawings and revisions: frontend | 1B, 2A |
+| 2A | Drawings: backend | 1A |
+| 2B | Drawings: frontend | 1B, 2A |
 | 3 | Shop workflow | 2B |
 | 4 | Add-in API and device pairing | 2A |
 | 5 | SolidWorks add-in (separate repo) | 4, and its own print test |
@@ -18,7 +18,7 @@ One PR per row. Work in order; 4 may run alongside 2B or 3, but see "Shared file
 
 ## Decisions that are settled
 
-1. A part is the main record. Drawings belong to a part's revisions. A part needs no drawing.
+1. A part is the main record. A part has one main drawing and needs none. There are no revisions: a new drawing replaces the main one at once, is dated automatically, and older ones stay in a dropdown.
 2. Parts can be created by hand, from the Parts page or from inside a task.
 3. Tasks and parts are many-to-many, through `task_parts`. There is no `tasks.part_id`.
 4. Finishing parts never changes a task's status. Unfinished parts warn before a task goes to review, but never block it.
@@ -36,7 +36,7 @@ One PR per row. Work in order; 4 may run alongside 2B or 3, but see "Shared file
 - New tables follow `_PUSH_OUTBOX_DDL`: one idempotent DDL constant, run by both `init_db` and the migration.
 - The server enforces every permission. Frontend checks only hide controls.
 - SQL goes in `backend/db/`, rules in `backend/endpoints/`. Mask banned people's names as `_SELECT_TASK` does.
-- Use typed `uuid.UUID` parameters for part, revision and file ids, so a malformed id is a 422.
+- Use typed `uuid.UUID` parameters for part and file ids, so a malformed id is a 422.
 - Write files as UTF-8 and keep each file's existing line endings. Don't use PowerShell to write them.
 - No per-card "nothing here" lines. Use `EmptyState` only when a whole list is empty.
 
@@ -200,15 +200,13 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 
 ---
 
-## Phase 2A: Drawings and revisions, backend
+## Phase 2A: Drawings, backend
 
 ### Schema
 
-**`part_revisions`**: `id`, `part_id` (FK, cascade), `label`, `status` (`draft`, `released`, `rejected`, `obsolete`), `fingerprint` (nullable), `review_note`, `created_by`, `reviewed_by`, `created_at`, `reviewed_at`.
-- Unique `(part_id, lower(label))`
-- Partial unique index on `part_id` where `status = 'released'`
+**`part_files`**: `id`, `part_id` (FK, cascade), `kind` (`pdf`, `dxf`, `step`), `storage_key` (unique), `filename`, `size_bytes`, `uploaded_by`, `created_at`, `confirmed_at` (NULL until checked), `main_at`.
 
-**`part_files`**: `id`, `revision_id` (FK, cascade), `kind` (`pdf`, `dxf`, `step`), `storage_key` (unique), `filename`, `size_bytes`, `uploaded_by`, `created_at`, `confirmed_at` (NULL until checked).
+Each kind has one main file: the confirmed one with the newest `main_at`. The main PDF is "the drawing". There is no label, draft, approval or release.
 
 ### Storage
 
@@ -216,7 +214,7 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 - Settings: `STORAGE_ENDPOINT_URL`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`. `STORAGE_REGION` is optional (default `auto`). Read them lazily, and document them in `SELF_HOSTING.md`.
 - Without them, `storage.enabled()` is false, file routes return 503, and all of Phase 1 still works.
 - Run network calls on the module's own thread pool, so they don't block the server. Not `asyncio.to_thread`: its pool also does DNS lookups for new database connections, so a hung bucket could stop the whole app.
-- Keys are generated: `parts/{part_id}/{revision_id}/{file_id}`. Never put the user's filename in a key.
+- Keys are generated: `parts/{part_id}/{file_id}`. Never put the user's filename in a key.
 - File bytes never pass through FastAPI, apart from the small header check below.
 
 ### API
@@ -224,42 +222,37 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 | Route | Needs | Behavior |
 | --- | --- | --- |
 | `GET /parts/config` | `parts.view` | `{uploads_enabled, max_file_bytes}`. Declare it before `/{id}` |
-| `POST /parts/{id}/revisions` | `parts.edit` | `{label}`; creates a draft |
-| `POST /parts/revisions/{id}/files` | `parts.edit` | `{filename, size_bytes}`; returns the file id, upload URL and required headers |
-| `POST /parts/files/{id}/confirm` | `parts.edit` | Checks the stored file, then sets `confirmed_at` |
+| `POST /parts/{id}/files` | `parts.edit` | `{filename, size_bytes}`; returns the file id, upload URL and required headers |
+| `POST /parts/files/{id}/confirm` | `parts.edit` | Checks the stored file, then makes it the main one of its kind |
+| `POST /parts/files/{id}/main` | `parts.edit` | Makes an older file the main one |
 | `GET /parts/files/{id}/download` | `parts.view` | Redirects to a short-lived URL |
-| `DELETE /parts/files/{id}` | `parts.edit` | Draft revisions only |
-| `POST /parts/revisions/{id}/release` | `parts.release` | See below |
-| `POST /parts/revisions/{id}/reject` | `parts.release` | Needs a note |
+| `DELETE /parts/files/{id}` | `parts.edit` | Deleting the main one makes the next newest main |
 
-`GET /parts/{id}` adds `revisions`, each with its confirmed `files`. `Part` adds `released_revision` and `pending_revision_count`.
+Confirm and main return the `GET /parts/{id}` shape, which adds `files` (confirmed only, each with `main`). `Part` adds `drawing`: `{id, filename, created_at}` of the main PDF, or null.
 
 **Rules**
 - Accept `.pdf`, `.dxf`, `.step` and `.stp`, up to 50 MB. Upload URLs last 10 minutes and downloads 5.
 - Confirm checks the real size, and that the header matches the kind. On failure, delete the object and the row. Don't assume the upload URL enforces size.
-- Release needs at least one confirmed file. In one transaction: the old released revision becomes `obsolete`, this one becomes `released`, and a part in `design` moves to `ready`.
-- Released, rejected and obsolete revisions can't change. A correction is a new revision.
+- Any write to a file of an archived part is a 409. Files never change a part's stage.
 - PDFs open inline; DXF and STEP download. Clean filenames before using them in a header.
-- When creating an upload, also clear that revision's unconfirmed files older than 24 hours. Release and reject clear all of its unconfirmed files.
+- When creating an upload, also clear that part's unconfirmed files older than 24 hours.
 - The upload's required headers are `Content-Type` and `If-None-Match: *`. The second means a URL can create a file but never replace one, so the provider must support it. A 412 from storage means the file is already there: go on to confirm.
-- Limits: label 20 characters, note 2000, 20 files per revision (409 past that).
+- At most 100 files per part (409 past that).
 - Confirm is safe to repeat. An upload that hasn't arrived is a 409 and keeps its row; storage being unreachable is a 503 and deletes nothing.
-- `pending_revision_count` counts drafts with at least one confirmed file.
 
-**Tests:** fake the storage module. Cover disabled storage, wrong type, wrong size, unconfirmed files staying hidden, each permission, one released revision at a time, and release moving the stage.
+**Tests:** fake the storage module. Cover disabled storage, wrong type, wrong size, unconfirmed files staying hidden, each permission, and which file is main after an upload, a switch and a delete.
 
 ---
 
-## Phase 2B: Drawings and revisions, frontend
+## Phase 2B: Drawings, frontend
 
-- `PartRevisions.tsx` in `PartDetail`: the released revision first, then drafts, then older ones collapsed.
-- `PartUpload.tsx`: choose or drop several files, with progress and retry for each.
-- Batch drop on the Parts page. Read `<part number>_<revision>.<ext>`, splitting on the **last** underscore. Show a review table before creating anything, and let people fix or skip unmatched rows.
-- Downloads are plain links to the download route, so phone popup blocking isn't a problem.
-- Release and Send back for `parts.release`. Sending back needs a note.
+- **Open drawing** is its own highlighted button, one tap to the PDF: on every row of the Parts list, on every part inside a task, and at the top of a part's details. A plain link to the download route, so phone popup blocking isn't a problem.
+- "Add drawing" opens the file picker directly and uploads at once, with progress and Retry per file. No form and no confirm step. Creating a part can take a drawing too.
+- Older drawings sit in a collapsed list by date: open, make main, remove.
+- Dropping files on the Parts page uploads every file whose name matches a part number or name at once. Only files that match nothing ask for a part.
 - Hide all upload UI when `uploads_enabled` is false. Don't cache drawings in the service worker.
 
-**Tests:** filename parsing, a partly failed batch, retry, permission-gated controls, uploads disabled.
+**Tests:** name matching, a partly failed batch, retry, replacing and switching the main drawing, permission-gated controls, uploads disabled.
 
 ---
 
@@ -276,13 +269,10 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 
 | Event | Who is told |
 | --- | --- |
-| Draft ready for review | CAD leads |
-| Released | Manufacturing members and leads |
-| Sent back | The revision's creator |
-| Released while the part is `making` | Its maker, worded as "stop and check" |
-| Problem reported | The latest revision's creator, or the part's creator |
+| New main drawing while the part is `ready` or `making` | Whoever is on the part, worded as "stop and check" |
+| Problem reported | Whoever uploaded the main drawing, or the part's creator |
 
-- A draft is ready for review once it has a confirmed file. Notify once per revision, not once per file.
+- Notify once per upload, not once per file.
 
 **Frontend**
 - A Queue view inside Parts at `/parts?view=queue`: `ready` and `making`, grouped by process. It is not a new tab.
@@ -291,7 +281,7 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 - Show unresolved problems on the card.
 - The shop board shows each task's part count, read-only.
 
-**Tests:** recipients for each event, no self-notification, one notice for a multi-file revision, default view per subteam, queue grouping.
+**Tests:** recipients for each event, no self-notification, one notice for a multi-file upload, default view per subteam, queue grouping.
 
 ---
 
@@ -300,7 +290,7 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 ### Schema
 - **`cad_devices`**: `id`, `user_id` (FK, cascade), `name`, `token_hash` (unique), `created_at`, `last_used_at`, `revoked_at`
 - **`cad_pairings`**: `id`, `user_code_hash`, `poll_hash`, `device_name`, `expires_at`, `approved_by`, `approved_at`, `claimed_at`
-- **`cad_submissions`**: `id` (UUID chosen by the add-in), `device_id`, `payload_hash`, `revision_id`, `result`, `created_at`, `completed_at`
+- **`cad_submissions`**: `id` (UUID chosen by the add-in), `device_id`, `payload_hash`, `part_id`, `result`, `created_at`, `completed_at`
 
 ### Pairing
 1. `POST /cad/pairings` returns an 8-character code for the user and a long secret for polling. It lasts 10 minutes.
@@ -319,26 +309,22 @@ Store only hashes of codes, secrets and tokens, and never log them. Rate-limit c
 {
   "submission_id": "uuid",
   "part_number": "3473-27-100",
-  "season": 2027,
   "name": "Gearbox plate",
   "material": "6061",
   "process": null,
   "qty_needed": 2,
-  "revision": "A",
   "fingerprint": "sha256 hex",
-  "files": [{"filename": "3473-27-100_A.pdf", "size_bytes": 120000}]
+  "files": [{"filename": "3473-27-100.pdf", "size_bytes": 120000}]
 }
 ```
 
 - Returns upload URLs. `POST /cad/submissions/{id}/complete` confirms the files.
 - Resending the same id and body returns the same result with fresh URLs. The same id with a different body is a 409.
-- Match on season and part number, ignoring case. A match **attaches to the existing part**, including one made by hand: fill only its blank fields, and keep its task links, stage and `source`.
+- Match on part number in the current season, ignoring case. A match **attaches to the existing part**, including one made by hand: fill only its blank fields, and keep its task links, stage and `source`.
 - No match creates a part with `source = 'solidworks'`.
-- Same label and fingerprint as an existing revision: return `unchanged`, creating nothing.
-- Same label, different fingerprint: 409 `revision_conflict`, so the add-in can ask for a new letter.
-- On completion, release automatically if the owner has `parts.release`. Otherwise leave a draft for review.
+- Same fingerprint as the part's last submission: return `unchanged`, creating nothing. Otherwise the new files become the main ones.
 
-**Tests:** expiry and single use, revoked device, banned or demoted owner, token refused elsewhere, retries, a manual part keeping its edits and links, unchanged and conflicting revisions, lead and member outcomes.
+**Tests:** expiry and single use, revoked device, banned or demoted owner, token refused elsewhere, retries, a manual part keeping its edits and links, unchanged and changed drawings.
 
 ---
 
@@ -355,7 +341,6 @@ C#, in two projects:
 3. Export and send the PDF, then add STEP.
 4. Add DXF: sheet metal flat patterns first, then a face the user picks.
 5. Keep failed sends on disk and retry with the same `submission_id`. Never block or fail a print.
-6. On `revision_conflict`, ask the user to update the revision and reprint.
 
 Fingerprint the saved drawing and the model files it references, not the exported PDF, which can differ on every export. If there are unsaved changes, ask the user to save first.
 
