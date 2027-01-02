@@ -52,6 +52,10 @@ export interface Part {
     /** Moves when one is added or deleted, even if the count comes out the same. */
     last_note_id?: string | null
     task_count: number
+    /** Problems reported and not yet fixed. */
+    problem_count?: number
+    /** "YYYY-MM-DD": the soonest due date of its unfinished tasks. */
+    due_date?: string | null
     /** Its spares on the shelf, if there is an item for them. */
     inventory?: { id: string; quantity: number } | null
     /** The main PDF, or null. */
@@ -103,7 +107,13 @@ export interface PartPerson {
     subteam: string | null
 }
 
-export type PartNote = Omit<TaskNote, "task_id"> & { part_id: string }
+export type PartNote = Omit<TaskNote, "task_id"> & {
+    part_id: string
+    /** A question flagged as something wrong with the part. */
+    is_problem?: boolean
+    resolved_at?: string | null
+    resolved_by_name?: string | null
+}
 
 export interface PartsConfig {
     uploads_enabled: boolean
@@ -163,6 +173,11 @@ export function isMyPart(part: Part, userId: string): boolean {
 
 export function isPartDone(part: Pick<Part, "stage">): boolean {
     return part.stage === "made" || part.stage === "installed"
+}
+
+/** Waiting to be made, or being made. */
+export function isToMake(part: Pick<Part, "stage">): boolean {
+    return part.stage === "ready" || part.stage === "making"
 }
 
 /** "3473-27-101 · Drivetrain · Mill": what a row says under the name. Only what the part has. */
@@ -238,8 +253,13 @@ export function fetchPartNotes(partId: string): Promise<PartNote[]> {
     return apiFetch<PartNote[]>(`/parts/${partId}/notes`)
 }
 
-export function addPartNote(partId: string, body: string): Promise<PartNote> {
-    return post<PartNote>(`/parts/${partId}/notes`, { body })
+export function addPartNote(partId: string, body: string, problem = false): Promise<PartNote> {
+    return post<PartNote>(`/parts/${partId}/notes`, { body, ...(problem ? { problem } : {}) })
+}
+
+/** Marks a problem fixed, or open again. */
+export function resolvePartNote(partId: string, noteId: string, resolved: boolean): Promise<PartNote> {
+    return post<PartNote>(`/parts/${partId}/notes/${noteId}/resolve`, { resolved })
 }
 
 export function deletePartNote(partId: string, noteId: string): Promise<void> {

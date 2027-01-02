@@ -331,29 +331,33 @@ Do we have it, where is it, and what do we need to order: bought things, stock m
 
 ## Phase 3: Shop workflow
 
-**Schema**
-- `part_problems`: `id`, `part_id`, `reported_by`, `body`, `created_at`, `resolved_by`, `resolved_at`.
+### Problems
+A problem is a question with a flag, not a second system. Migration 26 adds `is_problem`, `resolved_at` and `resolved_by` to `part_notes`.
+- `POST /parts/{id}/notes` takes `problem: true`. `POST /parts/{id}/notes/{note_id}/resolve` `{resolved}` marks it fixed or open again; repeating it changes nothing. Both are for anyone who may write there.
+- Notes add `is_problem`, `resolved_at` and `resolved_by_name`. Parts add `problem_count` (open, leaving out banned authors').
+- It blocks nothing and changes no stage.
+- Screen: "Report a problem" beside Post; "Mark fixed" and "Reopen" on the message; "Problem" on the part's rows while one is open, and the newest open one at the top of its details.
 
-**Backend**
-- `POST /parts/{id}/problems` needs `parts.make`. `POST /parts/problems/{id}/resolve` needs `parts.edit`.
-- Add `part_update` to `PUSH_CATEGORIES`, and mirror it in `lib/push.ts` and the Settings list.
-- Use `queue_push_later`, link to `/parts?part=<id>`, and never notify the person who acted:
+### Pushes
+Category `part_update` ("Parts"), on by default, carries every part push. Only members who can see parts get one (alumni have no switch for it), and never the person who acted or anyone banned.
 
 | Event | Who is told |
 | --- | --- |
-| New main drawing while the part is `ready` or `making` | The maker and helpers, worded as "stop and check" |
-| Problem reported | The designer |
+| New main PDF or DXF (upload, an older one made main, or the main one removed) while `ready` or `making` | Maker and helpers: "Stop and check the drawing", once a minute per part and person |
+| Problem reported | The people a question would go to, instead of the question's push |
+| Problem marked fixed | Whoever reported it |
+| Marked ready out of design | The maker, if it has one |
 
-- Notify once per upload, not once per file.
+### To make
+- The page's switch is Mine, To make, All, Inventory (`?view=mine|make|all|inventory`). On phones only To make and Inventory show a count.
+- To make lists `ready` and `making` parts by process ("No process" last), nearest due date first, then oldest. No stage filter or sort there.
+- Parts add `due_date`: the earliest due date of their tasks that aren't done. It's also a sort in the other views, which puts made and installed parts last and leaves their date off.
+- Manufacturing members and leads open on it when the address names no view; everyone else on All.
 
-**Frontend**
-- A Queue view inside Parts at `/parts?view=queue`: `ready` and `making`, grouped by process. It is not a new tab.
-- Manufacturing members and leads open on the queue; everyone else opens on the full list. An explicit `view` in the URL wins.
-- One main action per card: Start or Made. Problem goes in the details.
-- Show unresolved problems on the card.
-- The shop board shows each task's part count, read-only.
+### Shop board
+Task cards show "2 of 3 parts", read only.
 
-**Tests:** recipients for each event, no self-notification, one notice for a multi-file upload, default view per subteam, queue grouping.
+**Tests:** recipients for each push, one push for a multi-file upload, STEP alone silent, masking, default view per subteam, order and grouping, resolve permissions, Undo in To make.
 
 ---
 

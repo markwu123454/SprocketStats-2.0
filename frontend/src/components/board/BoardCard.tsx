@@ -109,7 +109,15 @@ export default function BoardCard({ task, todayMs, showBucket, mine, onOpen }: {
                 ) : (
                     <span className="text-sm font-semibold theme-text-contrast">Unclaimed</span>
                 )}
-                {mine && <span className="ml-auto shrink-0 text-xs font-bold uppercase tracking-wider theme-text-contrast">You</span>}
+                {/* Here, not by the due date: that line has no room left for it on a narrow column. */}
+                {(task.part_count > 0 || mine) && (
+                    <span className="ml-auto flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        {task.part_count > 0 && (
+                            <span className="text-sm theme-subtext-color">{task.parts_made_count} of {task.part_count} {task.part_count === 1 ? "part" : "parts"}</span>
+                        )}
+                        {mine && <span className="text-xs font-bold uppercase tracking-wider theme-text-contrast">You</span>}
+                    </span>
+                )}
             </span>
         </button>
     )

@@ -12,7 +12,7 @@
  * pins the guard behaviour so a refactor can't quietly remove it.
  */
 
-import { getPerm, type PermPolicy } from "@/lib/permissions"
+import { can, getPerm, type PermPolicy } from "@/lib/permissions"
 
 const API = import.meta.env.VITE_BACKEND_URL
 
@@ -197,7 +197,7 @@ export async function unsubscribeFromPush(): Promise<void> {
 }
 
 /** Automated push categories (mirrors `PUSH_CATEGORIES` in backend/db/push.py). */
-export type PushCategory = "task_assigned" | "meeting_reminder" | "event_reminder" | "meeting_absence" | "low_stock"
+export type PushCategory = "task_assigned" | "meeting_reminder" | "event_reminder" | "meeting_absence" | "low_stock" | "part_update"
 export type PushPreferences = Record<PushCategory, boolean>
 
 // The roles the server tells when something runs low.
@@ -207,6 +207,7 @@ const ABSENCE_LEVELS = ["lead", "captain"]
 /** Whether a category is one this member is ever sent, and so worth a switch. */
 export function pushCategoryShown(category: PushCategory, user: { role: string; permissions: PermPolicy | null | undefined }): boolean {
     if (category === "meeting_absence") return ABSENCE_LEVELS.includes(getPerm(user.permissions, "level") as string)
+    if (category === "part_update") return can(user.permissions, "parts.view") && can(user.permissions, "tasks.participate")
     return category !== "low_stock" || LOW_STOCK_ROLES.includes(user.role)
 }
 

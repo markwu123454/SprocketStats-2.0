@@ -18,12 +18,12 @@ import StepButton from "@/components/parts/StepButton"
 import { useOnboardedUser } from "@/contexts/authContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import {
-    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts, isMyPart,
+    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts, isMyPart, isPartDone, isToMake,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
 import { viewOf } from "@/lib/partsView"
 import { useBatchUpload } from "@/lib/useBatchUpload"
-import { PART_SORTS, asPartSort, groupParts, type PartSort } from "@/lib/partSort"
+import { PART_SORTS, asPartSort, groupParts, queueParts, type PartSort } from "@/lib/partSort"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { useKeepFocus } from "@/lib/useKeepFocus"
@@ -43,10 +43,11 @@ const PROCESS_OPTIONS = [
     ...Object.entries(PROCESS_LABEL).map(([value, label]) => ({ value, label })),
 ]
 
-/** Parts, mine or all, and beside them the inventory (`?view=`). */
+/** Parts (mine, to make or all) and beside them the inventory (`?view=`). */
 export default function PartsPage() {
     const [params] = useSearchParams()
-    return viewOf(params) === "inventory" ? <InventoryView /> : <PartsList />
+    const user = useOnboardedUser()
+    return viewOf(params, user.permissions) === "inventory" ? <InventoryView /> : <PartsList />
 }
 
 /**
@@ -77,7 +78,6 @@ function PartsList() {
     }
     const [filtersOpen, setFiltersOpen] = useState(false)
     const [wantArchived, setWantArchived] = useState(false)
-    const showArchived = wantArchived && board.canRelease
     const [editingId, setEditingId] = useState<string | null>(null)
     const [creating, setCreating] = useState(false)
     const [linkError, setLinkError] = useState<string | null>(null)
@@ -87,10 +87,13 @@ function PartsList() {
     const [params, setParams] = useSearchParams()
     const location = useLocation()
     const openId = params.get("part")
-    const view = viewOf(params)
+    const view = viewOf(params, user.permissions)
+    // The shop's queue has its own order and only two stages, so no stage filter, sort or archive.
+    const queue = view === "make"
+    const showArchived = wantArchived && board.canRelease && !queue
     const showAll = () => setParams(prev => {
         const next = new URLSearchParams(prev)
-        next.delete("view")
+        next.set("view", "all")
         return next
     }, { replace: true, state: location.state })
     const openPart = openId ? find(openId) ?? null : null
@@ -156,12 +159,18 @@ function PartsList() {
     const active: PartFilters = {
         ...filters,
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
+        stage: queue ? "" : filters.stage,
     }
     const mine = all.filter(p => isMyPart(p, user.id))
     // A part just moved on a row stays where it was until its Undo goes.
-    const visible = filterParts((view === "mine" ? mine : all).map(steps.placed), active)
+    const inView = view === "mine" ? mine : all
+    const placed = inView.map(steps.placed)
+    const viewed = queue ? placed.filter(isToMake) : placed
+    const visible = filterParts(viewed, active)
     const byId = new Map(all.map(p => [p.id, p]))
-    const groups = groupParts(visible, sort)
+    const groups = queue ? queueParts(visible) : groupParts(visible, sort)
+    // Dates show where they set the order.
+    const dated = queue || sort === "due"
     // Stage counts only where it's behind the button: on web it has its own control.
     const activeFilters = (isMobile && active.stage ? 1 : 0) + (active.process ? 1 : 0) + (active.subsystem ? 1 : 0)
         + (showArchived ? 1 : 0)
@@ -180,7 +189,7 @@ function PartsList() {
 
     return (
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
-            <PartsViewSwitch parts={all} />
+            <PartsViewSwitch parts={all} live={board.parts} />
             <div className="flex flex-wrap items-center gap-2 md:gap-3">
                 <label className={`${CONTROL} flex-1 min-w-40 md:max-w-xs flex items-center gap-2 focus-within:ring-2 focus-within:ring-[var(--theme-text-contrast)]`}>
                     <Search size={16} className="shrink-0 theme-subtext-color" aria-hidden="true" />
@@ -188,11 +197,11 @@ function PartsList() {
                         className="flex-1 min-w-0 bg-transparent outline-none text-base md:text-sm placeholder:text-[var(--theme-subtext-color)]" />
                 </label>
 
-                {!isMobile && <div className="w-44">{stageFilter}</div>}
-                {!isMobile && (
+                {!isMobile && !queue && <div className="w-44">{stageFilter}</div>}
+                {!isMobile && !queue && (
                     <div className="w-52">
                         {/* Tall enough for every sort: a cut-off menu here gives no sign there's more. */}
-                        <Dropdown value={sort} onChange={pickSort} label="Sort" initialMaxHeight={304} triggerClassName={`${CONTROL} w-full`}
+                        <Dropdown value={sort} onChange={pickSort} label="Sort" initialMaxHeight={348} triggerClassName={`${CONTROL} w-full`}
                             options={PART_SORTS.map(s => ({ value: s.value, label: `Sort: ${s.label}` }))} />
                     </div>
                 )}
@@ -207,7 +216,7 @@ function PartsList() {
 
                 {/* On a phone this row is full, so it's in the New part sheet. */}
                 {!isMobile && upload && <UploadDrawingsButton onFiles={upload} className="ml-auto" />}
-                {isMobile && (
+                {isMobile && !queue && (
                     <Dropdown value={sort} onChange={pickSort} label="Sort" className="shrink-0" options={PART_SORTS}
                         triggerClassName={`${CONTROL} min-w-11 cursor-pointer`} triggerContent={<ArrowUpDown size={16} aria-hidden="true" />} />
                 )}
@@ -215,7 +224,7 @@ function PartsList() {
 
             {filtersOpen && (
                 <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl border theme-border theme-bg">
-                    {isMobile && <div className="w-full">{stageFilter}</div>}
+                    {isMobile && !queue && <div className="w-full">{stageFilter}</div>}
                     <div className="w-full sm:w-44">
                         <Dropdown value={active.process} onChange={v => set({ process: v as PartFilters["process"] })} label="Process" triggerClassName={`${CONTROL} w-full`} options={PROCESS_OPTIONS} />
                     </div>
@@ -223,7 +232,7 @@ function PartsList() {
                         <Dropdown value={active.subsystem} onChange={v => set({ subsystem: v })} label="Subsystem" triggerClassName={`${CONTROL} w-full`}
                             options={[{ value: "", label: "All subsystems" }, ...subsystems.map(s => ({ value: s, label: s }))]} />
                     </div>
-                    {board.canRelease && (
+                    {board.canRelease && !queue && (
                         <label className="flex items-center gap-2 text-sm theme-text cursor-pointer min-h-11">
                             <Checkbox checked={showArchived} onChange={() => setWantArchived(v => !v)} />
                             Show archived
@@ -269,7 +278,9 @@ function PartsList() {
                                     const p = byId.get(placed.id)!
                                     return (
                                         <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)}
-                                            steps={steps.any && !p.archived_at} step={<StepButton part={p} steps={steps} />} />
+                                            steps={steps.any && !p.archived_at} step={<StepButton part={p} steps={steps} />}
+                                            // By where it sits, so a row doesn't change height under its Undo.
+                                            dated={dated && !isPartDone(placed)} />
                                     )
                                 }),
                             ])}
@@ -278,6 +289,8 @@ function PartsList() {
                         <div className="rounded-xl border theme-border theme-bg">
                             {filtering ? (
                                 <EmptyState variant="screen" title="No parts match" action={<Button variant="outlined" onClick={clearAll}>Clear filters</Button>} />
+                            ) : queue ? (
+                                <EmptyState variant="screen" title="Nothing to make right now" action={<Button variant="outlined" onClick={showAll}>Show all parts</Button>} />
                             ) : view === "mine" && all.length > 0 ? (
                                 <EmptyState variant="screen" title="None of these are yours" action={<Button variant="outlined" onClick={showAll}>Show all parts</Button>} />
                             ) : showArchived ? (

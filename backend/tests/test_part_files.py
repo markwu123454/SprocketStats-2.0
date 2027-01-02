@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 import db
 import endpoints
-from core import account_state, storage
+from core import push_notify, account_state, storage
 from core.permissions import ROLE_DEFINITIONS
 from core.security import get_current_user
 from db import parts as parts_db
@@ -123,22 +123,22 @@ class FileStore(PartsStore):
         }
         return [f["storage_key"] for f in stale]
 
-    async def confirm_part_file(self, file_id):
+    async def confirm_part_file(self, file_id, actor_id=None):
         f = self.files.get(str(file_id))
         if f is None:
             return None
         if not f["confirmed_at"]:
             self._require_live(f["part_id"])
             f["confirmed_at"] = f["main_at"] = self._tick()
-        return f["part_id"]
+        return f["part_id"], None
 
-    async def make_main_part_file(self, file_id):
+    async def make_main_part_file(self, file_id, actor_id=None):
         f = self.files.get(str(file_id))
         if f is None or not f["confirmed_at"]:
             return None
         self._require_live(f["part_id"])
         f["main_at"] = self._tick()
-        return f["part_id"]
+        return f["part_id"], None
 
     async def discard_unconfirmed_file(self, file_id):
         f = self.files.get(str(file_id))
@@ -146,12 +146,12 @@ class FileStore(PartsStore):
             return None
         return self.files.pop(f["id"])["storage_key"]
 
-    async def delete_part_file(self, file_id):
+    async def delete_part_file(self, file_id, actor_id=None):
         f = self.files.get(str(file_id))
         if f is None:
             return None
         self._require_live(f["part_id"])
-        return self.files.pop(f["id"])["storage_key"]
+        return self.files.pop(f["id"])["storage_key"], None
 
     # ── core.storage ────────────────────────────────────────────────────
 
@@ -512,12 +512,28 @@ def test_the_main_file_follows_uploads_picks_and_removals_per_kind(app, store):
     assert body["drawing"] is None and _mains(body) == {"step": step}
 
 
+@pytest.mark.parametrize("route", ["confirm", "main"])
+def test_a_new_main_drawing_warns_the_shop_when_the_write_says_to(app, store, monkeypatch, route):
+    part = store.add_part(name="Plate")
+    file_id = store.add_file(part, confirmed=route == "main")
+    sent = []
+    monkeypatch.setattr(push_notify, "notify_part_drawing", lambda p, who: sent.append((p["name"], who)))
+
+    async def changed(_file_id, actor_id):
+        assert actor_id == CAD["sub"]
+        return part, ({"id": part, "name": "Plate"}, ["maker"])
+
+    monkeypatch.setattr(db, f"{'confirm' if route == 'confirm' else 'make_main'}_part_file", changed)
+    assert _as(app, CAD).post(f"/parts/files/{file_id}/{route}").status_code == 200
+    assert sent == [("Plate", ["maker"])]
+
+
 def test_two_uploads_confirmed_together_leave_one_main(app, store, monkeypatch):
     part = store.add_part()
     first, second = (store.add_file(part, confirmed=False) for _ in range(2))
     confirm = store.confirm_part_file
 
-    async def overtaken(file_id):
+    async def overtaken(file_id, actor_id):
         # The other request finishes between this one's check and its write.
         if str(file_id) == first:
             await confirm(second)
@@ -629,7 +645,7 @@ class FakeConnection:
     async def fetchrow(self, query, *args):
         self._note(query)
         return {
-            "id": "some-id", "part_id": "p", "kind": "pdf", "uploaded_by": "u", "designer_id": "someone",
+            "id": "some-id", "name": "Plate", "stage": "design", "part_id": "p", "kind": "pdf", "uploaded_by": "u", "designer_id": "someone",
             "archived_at": self.archived_at, "confirmed_at": self.confirmed_at,
         }
 
@@ -656,9 +672,9 @@ def _use_connection(monkeypatch, conn):
 
 _WRITES = {
     "add": lambda: db.add_part_file("p", "f", "pdf", "k", "a.pdf", 1, "u", 100),
-    "confirm": lambda: db.confirm_part_file("f"),
-    "main": lambda: db.make_main_part_file("f"),
-    "delete": lambda: db.delete_part_file("f"),
+    "confirm": lambda: db.confirm_part_file("f", "u"),
+    "main": lambda: db.make_main_part_file("f", "u"),
+    "delete": lambda: db.delete_part_file("f", "u"),
 }
 
 
@@ -698,18 +714,18 @@ async def test_changes_people_see_bump_the_part_and_leave_its_stage(monkeypatch,
     assert writes[-1] == "UPDATE parts SET updated_at = clock_timestamp() WHERE id = $1"
     if change:
         assert writes[0].startswith(change)
-    assert not any("stage" in s for s in conn.statements)
+    assert not any("stage" in s for s in conn.writes())
 
 
 async def test_confirming_again_writes_nothing(monkeypatch):
     conn = _use_connection(monkeypatch, FakeConnection(confirmed_at=NOW, archived_at=NOW))
-    assert await db.confirm_part_file("f") == "p"
+    assert await db.confirm_part_file("f", "u") == ("p", None)
     assert conn.writes() == []
 
 
 async def test_an_unfinished_upload_cannot_be_the_main_one(monkeypatch):
     conn = _use_connection(monkeypatch, FakeConnection())
-    assert await db.make_main_part_file("f") is None
+    assert await db.make_main_part_file("f", "u") is None
     assert conn.writes() == []
 
 
