@@ -14,6 +14,8 @@ example.com, so they can never sign in with Google; use the dev sign-in):
 * six weeks of past meetings plus two upcoming weeks, with check-ins (so the
   attendance leaderboard has numbers) and some absences
 * about 40 tasks in every status, with contributors and notes
+* two dozen parts in every stage and process (two archived), several linked to
+  those tasks
 * three in-app notifications with responses, and two push messages with
   delivery logs
 * check-ins on the rosters of two events
@@ -88,6 +90,48 @@ ABSENCE_REASONS = ["Doctor's appointment", "Family event", "Exam the next day", 
                    "Out of town", ""]
 
 
+# (number, name, subsystem, material, process, qty_needed, qty_made, stage, creator).
+# The number is the last block of "3473-<season>-<number>"; None has no number.
+PARTS = [
+    (101, "Drivetrain side plate", "Drivetrain", "6061 aluminum", "cnc_router", 4, 4, "installed", "cad-lead"),
+    (102, "Drivetrain cross tube", "Drivetrain", "6061 tube", "manual", 3, 3, "made", "cad-1"),
+    (103, "Wheel axle", "Drivetrain", "7075 aluminum", "lathe", 6, 2, "making", "manufacturing-lead"),
+    (104, "Axle spacer", "Drivetrain", "Delrin", "lathe", 12, 12, "made", "manufacturing-1"),
+    (105, "Bearing block", "Drivetrain", "6061 aluminum", "mill", 8, 0, "ready", "cad-1"),
+    (None, "Battery strap", "Drivetrain", "Nylon webbing", "other", 1, 0, "ready", "captain"),
+    (201, "Intake roller", "Intake", "Polycarbonate tube", "manual", 2, 1, "making", "cad-1"),
+    (202, "Intake side plate", "Intake", "1/4in polycarbonate", "cnc_router", 2, 0, "ready", "cad-lead"),
+    (203, "Roller pulley", "Intake", "PETG", "print_3d", 4, 4, "installed", "cad-2"),
+    (204, "Intake pivot shaft", "Intake", "Hex shaft", "lathe", 2, 0, "design", "cad-2"),
+    (None, "Intake hardstop", "Intake", "TPU", "print_3d", 2, 0, "design", "scouting-lead"),
+    (301, "Elevator carriage plate", "Elevator", "6061 aluminum", "mill", 2, 0, "design", "cad-lead"),
+    (302, "Elevator upright", "Elevator", "2x1 tube", "manual", 2, 2, "installed", "manufacturing-1"),
+    (303, "Elevator gusset", "Elevator", "5052 sheet", "laser", 8, 5, "making", "manufacturing-2"),
+    (304, "Carriage bearing spacer", "Elevator", "PETG", "print_3d", 8, 0, "ready", "cad-1"),
+    (305, "Chain tensioner", "Elevator", "6061 aluminum", "mill", 2, 2, "made", "mentor-1"),
+    (401, "Bumper bracket", "Bumpers", "5052 sheet", "sheet_metal", 8, 0, "ready", "cad-2"),
+    (402, "Bumper backing board", "Bumpers", "Plywood", "cnc_router", 4, 4, "made", "manufacturing-3"),
+    (None, "Bumper number plate", "Bumpers", None, None, 4, 0, "design", "captain"),
+    (501, "Gearbox plate", "Gearbox", "6061 aluminum", "cnc_router", 2, 0, "design", "scouting-lead"),
+    (502, "Gearbox standoff", "Gearbox", "7075 aluminum", "lathe", 4, 6, "made", "manufacturing-lead"),
+    (503, "Encoder mount", "Gearbox", "PETG", "print_3d", 2, 2, "installed", "cad-1"),
+    (601, "Electronics belly pan", "General", "1/8in polycarbonate", "laser", 1, 0, "making", "cad-lead"),
+    (602, "Old climber hook", "Climber", "6061 aluminum", "mill", 2, 0, "design", "cad-lead"),
+    (None, "Prototype flywheel guard", "Shooter", "Sheet steel", "sheet_metal", 1, 1, "made", "mentor-1"),
+]
+ARCHIVED_PARTS = {"Old climber hook", "Prototype flywheel guard"}
+# Task title -> the parts on it. Some tasks have several, and one part is on two.
+TASK_PARTS = {
+    "Cut the drivetrain side plates": ["Drivetrain side plate", "Drivetrain cross tube", "Bearing block"],
+    "Turn new axle spacers": ["Axle spacer", "Wheel axle"],
+    "Model the intake rollers": ["Intake roller", "Intake side plate", "Roller pulley", "Intake hardstop"],
+    "Revise elevator carriage": ["Elevator carriage plate", "Carriage bearing spacer", "Elevator gusset"],
+    "Tap the elevator tube ends": ["Elevator upright", "Elevator gusset"],
+    "Add bumper mounts to the frame": ["Bumper bracket"],
+    "Export drawings for the gearbox plates": ["Gearbox plate", "Gearbox standoff", "Encoder mount"],
+}
+
+
 def member(uid, first, last, role, *, grade=None, year=None, approved=True, banned=False,
            onboarded=True, kiosk=None, first_team=None):
     return {
@@ -153,6 +197,7 @@ async def remove(conn) -> None:
     await conn.execute("DELETE FROM push_messages WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM push_delivery_logs WHERE user_id LIKE $1", seed)
     await conn.execute("DELETE FROM tasks WHERE created_by LIKE $1", seed)
+    await conn.execute("DELETE FROM parts WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM attendance WHERE user_id LIKE $1", seed)
     await conn.execute("DELETE FROM meeting_hours WHERE created_by LIKE $1", seed)
     await conn.execute("DELETE FROM event_roster WHERE user_id LIKE $1", seed)
@@ -306,6 +351,32 @@ async def insert_tasks(conn, people) -> int:
     return count
 
 
+async def insert_parts(conn) -> int:
+    now = datetime.now(TZ)
+    # A season is named for the year it competes in and starts in September.
+    season = now.year + (now.month >= 9)
+    ids = {}
+    for age, (number, name, subsystem, material, process, needed, made, stage, creator) in enumerate(PARTS):
+        created = now - timedelta(days=len(PARTS) - age)
+        ids[name] = await conn.fetchval(
+            """
+            INSERT INTO parts (part_number, name, season, subsystem, material, process, qty_needed, qty_made,
+                               stage, created_by, archived_at, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING id
+            """,
+            None if number is None else f"3473-{season % 100:02d}-{number}", name, season, subsystem,
+            material, process, needed, made, stage, PREFIX + creator,
+            now if name in ARCHIVED_PARTS else None, created,
+        )
+    for title, names in TASK_PARTS.items():
+        for name in names:
+            await conn.execute(
+                "INSERT INTO task_parts (task_id, part_id, added_by) "
+                "SELECT id, $2, $3 FROM tasks WHERE title = $1 AND created_by LIKE $4",
+                title, ids[name], PREFIX + "captain", PREFIX + "%")
+    return len(ids)
+
+
 async def insert_notifications(conn, people) -> None:
     captain = PREFIX + "captain"
     onboarded = [p for p in people if p["onboarded"]]
@@ -390,6 +461,7 @@ async def main() -> None:
                 await insert_members(conn, people)
                 await insert_meetings(conn, people)
                 tasks = await insert_tasks(conn, people)
+                parts = await insert_parts(conn)
                 await insert_notifications(conn, people)
                 events = await insert_rosters(conn, people)
             summary = await conn.fetchrow(
@@ -400,7 +472,7 @@ async def main() -> None:
                        (SELECT count(*) FROM meeting_absences WHERE user_id LIKE $1) AS absences
                 """, PREFIX + "%")
         print(f"Seeded {summary['members']} members, {summary['meetings']} meetings, {summary['checkins']} check-ins, "
-              f"{summary['absences']} absences, {tasks} tasks, 3 notifications, 2 pushes, rosters on {', '.join(events)}.")
+              f"{summary['absences']} absences, {tasks} tasks, {parts} parts, 3 notifications, 2 pushes, rosters on {', '.join(events)}.")
         print("Banned: seed-programming-1, seed-scouting-lead. Remove it all with --remove.")
     finally:
         await close_pool()

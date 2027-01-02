@@ -133,7 +133,8 @@ class FakeStore:
         matches.sort(key=lambda t: t["created_at"])
         return matches[0]["area"] if matches else None
 
-    async def create_task(self, title, area, bucket, priority, due_date, assignee_id, created_by, event_key=None):
+    async def create_task(self, title, area, bucket, priority, due_date, assignee_id, created_by, event_key=None,
+                          part_ids=None):
         tid = self.add_task(
             title=title, area=area, bucket=bucket, priority=priority,
             due_date=due_date, assignee_id=assignee_id, created_by=created_by,
@@ -1192,3 +1193,14 @@ def test_non_creator_member_cannot_link_event(app, store):
     task_id = store.add_task(created_by="someone-else")
     resp = _as(app, MEMBER).patch(f"/tasks/{task_id}", json={"event_key": "2026test"})
     assert resp.status_code == 403
+
+
+# ── Part counts ─────────────────────────────────────────────────────────
+
+def test_part_counts_default_to_zero_and_pass_through(app, store):
+    plain = store.add_task(title="Plain")
+    with_parts = store.add_task(title="With parts", part_count=5, parts_made_count=3)
+
+    tasks = {t["id"]: t for t in _as(app, MEMBER).get("/tasks").json()}
+    assert (tasks[plain]["part_count"], tasks[plain]["parts_made_count"]) == (0, 0)
+    assert (tasks[with_parts]["part_count"], tasks[with_parts]["parts_made_count"]) == (5, 3)

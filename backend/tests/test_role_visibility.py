@@ -51,7 +51,7 @@ MEETING = {
 # ── The policy itself ───────────────────────────────────────────────────
 
 VISIBILITY = ("meetings.details", "events.details", "leaderboards.view", "scouting.view",
-              "tasks.view", "tasks.participate")
+              "tasks.view", "tasks.participate", "parts.view")
 
 
 def test_visitor_policy_grants_nothing_beyond_schedules():
@@ -67,6 +67,8 @@ def test_alumni_see_everything_but_scouting_and_cannot_change_tasks():
     assert can(perms, "leaderboards.view")
     assert can(perms, "tasks.view")
     assert not can(perms, "tasks.participate")
+    assert can(perms, "parts.view")
+    assert not any(can(perms, f"parts.{p}") for p in ("edit", "make", "release"))
     assert not can(perms, "scouting.view")
 
 

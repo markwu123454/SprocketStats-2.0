@@ -47,6 +47,41 @@ _PUSH_OUTBOX_DDL = """
     CREATE INDEX IF NOT EXISTS push_outbox_next_attempt_idx ON push_outbox (next_attempt_at);
 """
 
+# Shared by init_db and migration 21 (idempotent). A part's number is unique
+# per season among live parts only, so an archived part frees its number.
+# `process` has no CHECK: like task buckets it is validated in Python.
+_PARTS_DDL = """
+    CREATE TABLE IF NOT EXISTS parts (
+        id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_number TEXT,
+        name        TEXT        NOT NULL,
+        season      INTEGER     NOT NULL,
+        subsystem   TEXT        NOT NULL DEFAULT 'General',
+        material    TEXT,
+        process     TEXT,
+        notes       TEXT,
+        qty_needed  INTEGER     NOT NULL DEFAULT 1 CHECK (qty_needed >= 1),
+        qty_made    INTEGER     NOT NULL DEFAULT 0 CHECK (qty_made >= 0),
+        stage       TEXT        NOT NULL DEFAULT 'design'
+                                CHECK (stage IN ('design','ready','making','made','installed')),
+        source      TEXT        NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','solidworks')),
+        created_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        archived_at TIMESTAMPTZ,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS parts_season_number_key ON parts (season, lower(part_number))
+        WHERE part_number IS NOT NULL AND archived_at IS NULL;
+    CREATE TABLE IF NOT EXISTS task_parts (
+        task_id  UUID        NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        part_id  UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        added_by TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (task_id, part_id)
+    );
+    CREATE INDEX IF NOT EXISTS task_parts_part_id_idx ON task_parts (part_id);
+"""
+
 # Shared by init_db and migration 13 (idempotent). A kiosk is registered when a
 # member allowed to authorize kiosks shows their code to its camera; the kiosk's
 # cookie then names the kiosk, not the person who set it up.
@@ -514,6 +549,7 @@ async def init_db():
                 await conn.execute(
                     "CREATE INDEX IF NOT EXISTS task_notes_task_id_idx ON task_notes (task_id, created_at)"
                 )
+                await conn.execute(_PARTS_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1058,6 +1094,11 @@ async def _migration_0020_task_boards(conn) -> None:
     """)
 
 
+async def _migration_0021_parts(conn) -> None:
+    """Parts, and their many-to-many links to tasks."""
+    await conn.execute(_PARTS_DDL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1082,6 +1123,7 @@ _MIGRATIONS = [
     (18, _migration_0018_hide_picture),
     (19, _migration_0019_first_team),
     (20, _migration_0020_task_boards),
+    (21, _migration_0021_parts),
 ]
 
 

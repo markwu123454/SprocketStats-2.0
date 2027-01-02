@@ -1,13 +1,15 @@
 import json
+import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import db
 from core import push_notify
 from core.permissions import can, get_permissions_for_role, has_task_authority, role_requires_approval, task_buckets
 from core.security import require_access
+from .parts import row_to_part
 
 router = APIRouter()
 
@@ -17,6 +19,8 @@ router = APIRouter()
 # board. Both layer in the banned/pending-approval re-check (require_access).
 require_task_view = require_access(permissions="tasks.view")
 require_task_participate = require_access(permissions="tasks.participate")
+require_task_parts_view = require_access(permissions=["tasks.view", "parts.view"])
+require_task_parts_link = require_access(permissions=["tasks.participate", "parts.view"])
 
 _VALID_PRIORITIES = {"critical", "high", "med", "low"}
 # "Perish if not done" -- sits above high, and only the authority set may set
@@ -26,6 +30,7 @@ _AUTHORITY_PRIORITIES = {"critical"}
 # a bare PATCH (see the contract's state-transition rules).
 _PATCHABLE_STATUSES = {"todo", "doing", "review"}
 _MAX_NOTE_LENGTH = 2000
+_MAX_PARTS_PER_REQUEST = 50
 
 
 class NoteCreate(BaseModel):
@@ -36,7 +41,8 @@ class NoteCreate(BaseModel):
 
 
 class TaskCreate(BaseModel):
-    """Body for `POST /tasks`. `assignee_id` is only usable by the authority set."""
+    """Body for `POST /tasks`. `assignee_id` is only usable by the authority set;
+    `part_ids` needs `parts.view`."""
 
     title: str
     bucket: str
@@ -45,6 +51,13 @@ class TaskCreate(BaseModel):
     due_date: date | None = None
     assignee_id: str | None = None
     event_key: str | None = None
+    part_ids: list[uuid.UUID] = Field(default_factory=list, max_length=_MAX_PARTS_PER_REQUEST)
+
+
+class TaskPartsAdd(BaseModel):
+    """Body for `POST /tasks/{id}/parts`."""
+
+    part_ids: list[uuid.UUID] = Field(min_length=1, max_length=_MAX_PARTS_PER_REQUEST)
 
 
 class ContributorAdd(BaseModel):
@@ -86,6 +99,19 @@ def _is_on_task(user: dict, task) -> bool:
     if task["assignee_id"] == user["sub"]:
         return True
     return any(c["id"] == user["sub"] for c in _decode_contributors(task["contributors"]))
+
+
+def _authorize_part_links(user: dict, task) -> None:
+    """Ensure `user` may link or unlink `task`'s parts, else 403: anyone who
+    may edit the task, plus whoever is on it."""
+    if not _is_on_task(user, task):
+        _authorize_edit(user, task)
+
+
+def _part_link_error(error: db.PartLinkError) -> HTTPException:
+    if error.reason == "archived":
+        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That part is archived")
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown part_ids")
 
 
 async def _validate_assignee(assignee_id: str | None) -> None:
@@ -166,12 +192,19 @@ async def create_task(body: TaskCreate, user: dict = Depends(require_task_partic
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Only the authority set may assign a task"
         )
+    part_ids = list(dict.fromkeys(body.part_ids))
+    if part_ids and not can(get_permissions_for_role(user.get("role")), "parts.view"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     await _validate_assignee(body.assignee_id)
     await _validate_event_key(body.event_key)
 
-    row = await db.create_task(
-        title, area, body.bucket, priority, body.due_date, body.assignee_id, user["sub"], body.event_key
-    )
+    try:
+        row = await db.create_task(
+            title, area, body.bucket, priority, body.due_date, body.assignee_id, user["sub"], body.event_key,
+            part_ids,
+        )
+    except db.PartLinkError as e:
+        raise _part_link_error(e)
     if body.assignee_id is not None:
         push_notify.notify_task_assigned(row, body.assignee_id, user)
     return _row_to_task(row, user)
@@ -492,6 +525,42 @@ async def delete_note(task_id: str, note_id: str, user: dict = Depends(require_t
     await db.delete_task_note(note_id)
 
 
+@router.get("/{task_id}/parts")
+async def list_task_parts(task_id: uuid.UUID, user: dict = Depends(require_task_parts_view)):
+    """The task's parts, oldest link first. Archived parts are left out."""
+    if await db.get_task(str(task_id)) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    return [row_to_part(r) for r in await db.list_task_parts(str(task_id))]
+
+
+@router.post("/{task_id}/parts")
+async def add_task_parts(task_id: uuid.UUID, body: TaskPartsAdd, user: dict = Depends(require_task_parts_link)):
+    """Link parts to a task, all or none; linking one twice does nothing.
+    Returns the task's parts."""
+    existing = await db.get_task(str(task_id))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    _authorize_part_links(user, existing)
+
+    try:
+        linked = await db.link_task_parts(str(task_id), list(dict.fromkeys(body.part_ids)), user["sub"])
+    except db.PartLinkError as e:
+        raise _part_link_error(e)
+    if not linked:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    return [row_to_part(r) for r in await db.list_task_parts(str(task_id))]
+
+
+@router.delete("/{task_id}/parts/{part_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_task_part(task_id: uuid.UUID, part_id: uuid.UUID, user: dict = Depends(require_task_parts_link)):
+    """Unlink a part from a task; the part is kept. A no-op if it wasn't linked."""
+    existing = await db.get_task(str(task_id))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+    _authorize_part_links(user, existing)
+    await db.unlink_task_part(str(task_id), part_id)
+
+
 def _picture_for(viewer: dict, person_id: str | None, picture: str | None) -> str | None:
     """A person's photo as `viewer` should see it.
 
@@ -521,6 +590,8 @@ def _row_to_task(r, viewer: dict) -> dict:
             for c in _decode_contributors(d.get("contributors"))
         ],
         "note_count": d.get("note_count") or 0,
+        "part_count": d.get("part_count") or 0,
+        "parts_made_count": d.get("parts_made_count") or 0,
         "due_date": d["due_date"].isoformat() if d["due_date"] else None,
         "event_key": d.get("event_key"),
         "created_by": d["created_by"],
