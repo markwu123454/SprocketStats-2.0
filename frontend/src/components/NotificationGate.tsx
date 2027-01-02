@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react"
 import { useAuth, useOnboardedUser } from "@/contexts/authContext"
 import Button from "@/components/ui/Button"
 import Dialog from "@/components/ui/Dialog"
+import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import { buttonClass, focusRing, typeTitle } from "@/lib/uiClasses"
 
@@ -85,55 +86,58 @@ export default function NotificationGate() {
     return (
         // Required notice (modals.md): centred, z-100, deliberately not a Sheet and given no
         // onDismiss, so neither the scrim nor Esc closes it. Keyed by notice, so the next one
-        // opens fresh and takes focus.
+        // opens fresh and takes focus. The panel itself scrolls (it holds focus, so arrow keys work)
+        // under a sticky footer, so a long notice can always be read and answered.
         <Dialog
             key={current.id}
             layer="notice"
             labelledBy={titleId}
             describedBy={bodyId}
-            className="max-w-md p-6 flex flex-col gap-4"
+            className="max-w-md max-h-full overflow-y-auto overscroll-contain theme-scrollbar"
         >
-            <h2 id={titleId} className={`${typeTitle} theme-h1-color`}>{current.title}</h2>
-            <p id={bodyId} className="text-sm theme-subtext-color leading-relaxed whitespace-pre-wrap">{current.body}</p>
+            <div className="p-6 flex flex-col gap-4">
+                <h2 id={titleId} className={`${typeTitle} theme-h1-color`}>{current.title}</h2>
+                <p id={bodyId} className="text-sm theme-subtext-color leading-relaxed whitespace-pre-wrap">{current.body}</p>
 
-            {current.link && (
-                <a
-                    href={current.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setLinkOpened(true)}
-                    className={buttonClass({ variant: "outlined" })}
-                >
-                    <ExternalLink size={16} />
-                    Open Link
-                </a>
-            )}
+                {current.link && (
+                    <a
+                        href={current.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setLinkOpened(true)}
+                        className={buttonClass({ variant: "outlined" })}
+                    >
+                        <ExternalLink size={16} />
+                        Open Link
+                    </a>
+                )}
 
-            {hasOptions && (
-                <div className="flex flex-col gap-2" role={current.response_mode === "multi" ? "group" : "radiogroup"} aria-labelledby={titleId}>
-                    {current.response_options.map(option => {
-                        const active = selected.includes(option)
-                        return (
-                            <button
-                                key={option}
-                                type="button"
-                                disabled={gated}
-                                onClick={() => toggleOption(option)}
-                                role={current.response_mode === "multi" ? undefined : "radio"}
-                                aria-checked={current.response_mode === "multi" ? undefined : active}
-                                aria-pressed={current.response_mode === "multi" ? active : undefined}
-                                className={`rounded-lg border px-4 min-h-12 md:min-h-10 text-sm font-medium text-left transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ${focusRing} ${active ? "theme-accent-fill theme-border" : "bg-transparent theme-text theme-outline"}`}
-                            >
-                                {option}
-                            </button>
-                        )
-                    })}
-                </div>
-            )}
+                {hasOptions && (
+                    <div className="flex flex-col gap-2" role={current.response_mode === "multi" ? "group" : "radiogroup"} aria-labelledby={titleId}>
+                        {current.response_options.map(option => {
+                            const active = selected.includes(option)
+                            return (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    disabled={gated}
+                                    onClick={() => toggleOption(option)}
+                                    role={current.response_mode === "multi" ? undefined : "radio"}
+                                    aria-checked={current.response_mode === "multi" ? undefined : active}
+                                    aria-pressed={current.response_mode === "multi" ? active : undefined}
+                                    className={`rounded-lg border px-4 min-h-12 md:min-h-10 text-sm font-medium text-left transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ${focusRing} ${active ? "theme-accent-fill theme-border" : "bg-transparent theme-text theme-outline"}`}
+                                >
+                                    {option}
+                                </button>
+                            )
+                        })}
+                    </div>
+                )}
 
-            {error && <Notice>{error}</Notice>}
+                {error && <Notice>{error}</Notice>}
+            </div>
 
-            <div className="flex items-center gap-2 pt-1">
+            <FormFooter>
                 {!current.hard_block && (
                     <Button
                         variant="text"
@@ -152,7 +156,7 @@ export default function NotificationGate() {
                 >
                     {submitting ? "Submitting…" : hasOptions ? "Submit" : "Got it"}
                 </Button>
-            </div>
+            </FormFooter>
         </Dialog>
     )
 }

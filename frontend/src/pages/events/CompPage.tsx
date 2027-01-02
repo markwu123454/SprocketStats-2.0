@@ -8,14 +8,15 @@ import Skeleton from "@/components/ui/Skeleton"
 import { tintColor } from "@/lib/taskFormat"
 import { typeH2 } from "@/lib/uiClasses"
 
-// Data-identity colours, deliberately not theme roles. FRC alliance red/blue are
-// fixed by the game; the status colours (good / warn / info) have no matching
-// role in the palette, and must read the same in every season.
+// FRC alliance red/blue are fixed by the game, so bars, dots and borders use them
+// literally. Text and status words use the --theme-data-* tones, which keep the hue
+// but stay readable in every season (design-system/color.md).
 const ALLIANCE_RED  = "#ef4444"
 const ALLIANCE_BLUE = "#3b82f6"
-const STATUS_GOOD   = "#22c55e"
-const STATUS_WARN   = "#f59e0b"
-const STATUS_INFO   = "#3b82f6"
+const ALLIANCE_TEXT = { red: "var(--theme-data-red)", blue: "var(--theme-data-blue)" }
+const STATUS_GOOD   = "var(--theme-data-good)"
+const STATUS_WARN   = "var(--theme-data-warn)"
+const STATUS_INFO   = "var(--theme-data-blue)"
 
 const TEAM_KEY     = "frc3473"
 const TEAM_NUM     = "3473"
@@ -344,7 +345,7 @@ function NextMatchRow({ match }: { match: TBAMatch }) {
                         {k.replace("frc", "")}
                     </span>
                 ))}
-                <span className="text-xs opacity-30 mx-0.5" style={{ color: "var(--theme-subtext-color)" }}>vs</span>
+                <span className="text-xs mx-0.5" style={{ color: "var(--theme-subtext-color)" }}>vs</span>
                 {oppAlliance.team_keys.map(k => (
                     <span key={k} className="text-xs" style={{ color: "var(--theme-subtext-color)" }}>
                         {k.replace("frc", "")}
@@ -457,7 +458,7 @@ function AllianceRow({
                 ))}
             </div>
             {score !== null ? (
-                <span className="font-bold tabular-nums text-base" style={{ color: won ? accent : "var(--theme-text)" }}>
+                <span className="font-bold tabular-nums text-base" style={{ color: won ? ALLIANCE_TEXT[color] : "var(--theme-text)" }}>
                     {score}
                 </span>
             ) : (

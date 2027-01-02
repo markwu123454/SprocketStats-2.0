@@ -254,12 +254,12 @@ function TaskRow({ task, onUnlink, disabled }: { task: Task; onUnlink?: () => vo
     const meta = [
         STATUS_LABEL[task.status],
         task.assignee_name ?? "Unclaimed",
-        task.due_date ? `Due ${formatDue(task.due_date)}` : null,
+        task.due_date ? formatDue(task.due_date) : null,
         bucketLabel(task.bucket),
     ].filter(Boolean).join(" · ")
 
     return (
-        <div className="flex items-center gap-3 px-4 py-3 border-b last:border-0" style={{ borderColor: "var(--theme-border)", opacity: done ? 0.6 : 1 }}>
+        <div className="flex items-center gap-3 px-4 py-3 border-b last:border-0" style={{ borderColor: "var(--theme-border)" }}>
             <span
                 className="w-2 h-2 rounded-full shrink-0"
                 title={PRIORITY_LABEL[task.priority]}
@@ -272,7 +272,7 @@ function TaskRow({ task, onUnlink, disabled }: { task: Task; onUnlink?: () => vo
                 state={{ bucket: "all", who: "everyone", taskId: task.id } satisfies TasksPageState}
                 className={`flex-1 min-w-0 rounded-lg -mx-1.5 px-1.5 py-1 hover:bg-(--ag-grid-hover-bg) ${focusRing}`}
             >
-                <p className="text-sm font-medium theme-text truncate" style={{ textDecoration: done ? "line-through" : "none" }}>
+                <p className={`text-sm font-medium truncate ${done ? "theme-subtext-color" : "theme-text"}`} style={{ textDecoration: done ? "line-through" : "none" }}>
                     {task.title}
                 </p>
                 <p className="text-xs theme-subtext-color truncate">{meta}</p>

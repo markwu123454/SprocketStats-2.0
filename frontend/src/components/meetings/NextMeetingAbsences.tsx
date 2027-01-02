@@ -32,7 +32,7 @@ export default function NextMeetingAbsencesCard({ absences, meetingLabel }: Next
                 <span className="text-sm font-medium theme-text opacity-70">Out next meeting</span>
                 <UserX size={18} className="theme-text-contrast opacity-80" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex flex-col gap-1">
                 <p className="text-lg font-semibold theme-text">{absences.length} absent</p>
                 <p className="text-sm theme-subtext-color break-words">{meetingLabel}</p>
             </div>

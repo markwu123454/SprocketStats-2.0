@@ -14,6 +14,7 @@ import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Skeleton from "@/components/ui/Skeleton"
 import EmptyState from "@/components/ui/EmptyState"
+import { confirmDialog } from "@/lib/confirmDialog"
 import { isDirtyVs, useDiscardGuard } from "@/lib/useDiscardGuard"
 import { focusRing, inputClass, typeBadge, typeH2, typeTitle } from "@/lib/uiClasses"
 import { hoursMultiplier, MIN_HOURS_MULTIPLIER, multiplierLabel } from "@/lib/meetings"
@@ -365,6 +366,13 @@ export default function MeetingHoursEditor({ onChanged, editId }: { onChanged?: 
     }
 
     async function handleDeleteSelected() {
+        const count = selected.size
+        if (!await confirmDialog({
+            title: count === 1 ? "Delete this meeting?" : `Delete ${count} meetings?`,
+            body: "This can't be undone.",
+            confirmLabel: "Delete",
+            danger: true,
+        })) return
         setError(null)
         try {
             const results = await Promise.all([...selected].map(id =>
@@ -380,6 +388,7 @@ export default function MeetingHoursEditor({ onChanged, editId }: { onChanged?: 
     }
 
     async function handleDelete(id: string) {
+        if (!await confirmDialog({ title: "Delete this meeting?", body: "This can't be undone.", confirmLabel: "Delete", danger: true })) return
         setError(null)
         try {
             const res = await fetch(`${API}/meeting-hours/${id}`, { method: "DELETE", credentials: "include" })

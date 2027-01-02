@@ -260,11 +260,10 @@ const ItemRow = forwardRef<HTMLDivElement, { item: ItineraryItem; isPast: boolea
         return (
             <div
                 ref={ref}
-                className="flex items-start gap-3 px-4 py-3 border-b last:border-0 transition-opacity"
+                className="flex items-start gap-3 px-4 py-3 border-b last:border-0"
                 style={{
                     borderColor: "var(--theme-border)",
                     background: isCurrent ? tintColor(DANGER_RED, 10) : undefined,
-                    opacity: isPast ? 0.4 : 1,
                 }}
             >
                 <span
@@ -274,7 +273,7 @@ const ItemRow = forwardRef<HTMLDivElement, { item: ItineraryItem; isPast: boolea
                     {formatTime(item.dt)}
                 </span>
                 <div className="flex flex-col gap-0.5 min-w-0">
-                    <span className="text-sm font-medium" style={{ color: isCurrent ? DANGER_RED : "var(--theme-text)" }}>
+                    <span className="text-sm font-medium" style={{ color: isCurrent ? DANGER_RED : isPast ? "var(--theme-subtext-color)" : "var(--theme-text)" }}>
                         {item.label}
                     </span>
                     {item.detail && (

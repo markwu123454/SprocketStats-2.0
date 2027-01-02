@@ -321,7 +321,7 @@ export default function SettingPage() {
                                                 color: "var(--theme-text)",
                                                 boxShadow: "0 0 0 1px var(--theme-outline)",
                                             }
-                                            : { color: "var(--theme-text)", opacity: 0.5 }
+                                            : { color: "var(--theme-subtext-color)" }
                                     }
                                 >
                                     {year}

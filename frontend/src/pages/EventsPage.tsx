@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react"
+import {useCallback, useEffect, useState, type SetStateAction} from "react"
 import {Check, ChevronDown, ChevronUp, Pencil, Plus} from "lucide-react"
 import {Link} from "react-router-dom";
 import {
@@ -15,7 +15,10 @@ import EventEditSheet from "@/components/events/EventEditSheet"
 import {confirmAnyDiscard} from "@/lib/useDiscardGuard"
 import {useIsMobile} from "@/lib/useIsMobile"
 import Button from "@/components/ui/Button"
-import {focusRing} from "@/lib/uiClasses"
+import EmptyState from "@/components/ui/EmptyState"
+import Notice from "@/components/ui/Notice"
+import Skeleton from "@/components/ui/Skeleton"
+import {cardClass, focusRing} from "@/lib/uiClasses"
 
 const API = import.meta.env.VITE_BACKEND_URL
 
@@ -46,16 +49,27 @@ function shortStatus(event: ResolvedEvent, now: number): string {
 
 export default function EventsPage() {
     usePageHeader("Events")
-    const [rawEvents, setRawEvents] = useBootstrapped<EventEntry[]>("events", [])
+    // null = no data yet. A failed refresh keeps the events already on screen.
+    const [data, setData] = useBootstrapped<EventEntry[] | null>("events", null)
+    const [failed, setFailed] = useState(false)
+    const [attempt, setAttempt] = useState(0)
+    const rawEvents = data ?? []
+    const setRawEvents = useCallback((value: SetStateAction<EventEntry[]>) => {
+        setData(prev => typeof value === "function" ? value(prev ?? []) : value)
+    }, [setData])
 
     useEffect(() => {
         let cancelled = false
+        setFailed(false)
         fetch(`${API}/events`, {credentials: "include"})
-            .then(r => r.ok ? r.json() : [])
-            .then((data: EventEntry[]) => { if (!cancelled) setRawEvents(data) })
-            .catch(() => {})
+            .then(r => {
+                if (!r.ok) throw new Error("load")
+                return r.json() as Promise<EventEntry[]>
+            })
+            .then(list => { if (!cancelled) setData(list) })
+            .catch(() => { if (!cancelled) setFailed(true) })
         return () => { cancelled = true }
-    }, [setRawEvents])
+    }, [attempt, setData])
 
     // Drives the countdowns, and re-resolves statuses so an event flips from
     // upcoming -> current -> done (and its hub opens) without a reload.
@@ -161,6 +175,17 @@ export default function EventsPage() {
                 <Button variant="fab" aria-label="New event" onClick={() => void confirmAnyDiscard().then(ok => { if (ok) { setEditingId(null); setCreating(true) } })}>
                     <Plus size={21}/>
                 </Button>
+            )}
+
+            {data === null && (failed ? (
+                <Notice>Couldn't load events. <Button variant="text" onClick={() => setAttempt(n => n + 1)}>Try again</Button></Notice>
+            ) : (
+                <div role="status" aria-label="Loading events" className={`${cardClass} theme-bg`}>
+                    {[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full"/>)}
+                </div>
+            ))}
+            {data !== null && events.length === 0 && (
+                <div className={`${cardClass} theme-bg`}><EmptyState>No events scheduled.</EmptyState></div>
             )}
 
             <div className="relative flex flex-col gap-3.5">

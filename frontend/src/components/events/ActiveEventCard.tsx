@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import SlideLink from "@/components/SlideLink"
-import { Check } from "lucide-react"
+import { Check, ChevronRight, Milestone } from "lucide-react"
 import Dropdown from "@/components/ui/Dropdown"
 import { useIsOffline } from "@/contexts/authContext"
 import DayChips from "@/components/events/DayChips"
@@ -17,7 +17,7 @@ import { validatePhone } from "@/lib/rosterRoles"
 import { useDiscardGuard } from "@/lib/useDiscardGuard"
 import Button from "@/components/ui/Button"
 import Notice from "@/components/ui/Notice"
-import { buttonClass, fieldErrorClass, fieldLabelClass, helperClass, inputClass, typeH2, typeTitle } from "@/lib/uiClasses"
+import { buttonClass, fieldErrorClass, fieldLabelClass, focusRing, helperClass, inputClass, typeH2, typeTitle } from "@/lib/uiClasses"
 
 const cardStyle = { background: "var(--theme-bg)", borderColor: "var(--theme-border)" }
 
@@ -67,6 +67,7 @@ export default function ActiveEventCard({ active, hasHub, eventKey, seed, userId
     // The prompt itself (Check in button, form) -- off when the event doesn't
     // use check-in, or this member dismissed it.
     const promptOn = checkInOn && !dismissed
+    const formOpen = promptOn && showForm && !checkedIn
     const roleOptions = checkInRolesOf(active).map(r => ({ value: r.key, label: r.label }))
 
     // Match data for the next-match row -- seeded from bootstrap, then kept
@@ -155,56 +156,17 @@ export default function ActiveEventCard({ active, hasHub, eventKey, seed, userId
 
     return (
         <div className="rounded-xl border p-5 flex flex-col gap-3 backdrop-blur-sm" style={cardStyle}>
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                <div className="min-w-0">
-                    <span
-                        className={`${typeH2} block mb-0.5`}
-                        style={{ color: STATUS_META.current.color }}
-                    >
-                        {headerLabel}
-                    </span>
-                    <p className={`${typeTitle} theme-text truncate`}>{active.name}</p>
-                    <p className="text-sm theme-subtext-color mt-0.5">{active.dateLabel} · {active.location}</p>
-                </div>
-
-                {hasHub && !showForm && (
-                    <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
-                        {checkedIn || !promptOn ? (
-                            <>
-                                {checkInOn && checkedIn && (
-                                    <span className="inline-flex items-center gap-1.5 text-sm theme-subtext-color">
-                                        <Check size={15} className="theme-text-contrast" />
-                                        You're checked in
-                                    </span>
-                                )}
-                                {showMatches ? (
-                                    <SlideLink to={`/events/${eventKey}/comp`} className={buttonClass()}>
-                                        Go to matches
-                                    </SlideLink>
-                                ) : hasPage ? (
-                                    <SlideLink to={`/events/${eventKey}`} className={buttonClass()}>
-                                        View event
-                                    </SlideLink>
-                                ) : null}
-                            </>
-                        ) : offline ? (
-                            <p className="text-sm theme-subtext-color">Checking in to this event needs a connection.</p>
-                        ) : (
-                            <>
-                                <Button variant="text" onClick={() => changeDismissed(true)} disabled={checkedIn === null}>
-                                    Dismiss
-                                </Button>
-                                <Button onClick={() => setShowForm(true)} disabled={checkedIn === null}>
-                                    Check in
-                                </Button>
-                            </>
-                        )}
-                    </div>
-                )}
+            <div className="flex items-center justify-between gap-3">
+                <span className={typeH2} style={{ color: STATUS_META.current.color }}>{headerLabel}</span>
+                <Milestone size={18} className="shrink-0 theme-text-contrast opacity-80" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex flex-col gap-1">
+                <p className={`${typeTitle} theme-text break-words`}>{active.name}</p>
+                <p className="text-sm theme-subtext-color break-words">{active.dateLabel} · {active.location}</p>
             </div>
 
-            {hasHub && promptOn && showForm && !checkedIn && (
-                <div className="flex flex-col gap-3">
+            {hasHub && formOpen && (
+                <div data-checkin-form className="flex flex-col gap-4">
                     {/* Dropdown's trigger doesn't take an id/aria-label of its own
                         (see Dropdown.d.ts) -- role="group" + aria-labelledby is
                         the documented way to associate a label with it instead. */}
@@ -282,19 +244,58 @@ export default function ActiveEventCard({ active, hasHub, eventKey, seed, userId
                 <Notice>{checkInError}</Notice>
             )}
 
-            {hasHub && checkInOn && dismissed && !checkedIn && (
-                <Button variant="text" className="self-start" onClick={() => changeDismissed(false)}>
-                    Check in after all
-                </Button>
-            )}
-
-            {hasHub && hasPage && promptOn && checkedIn === false && (
-                <SlideLink
-                    to={`/events/${eventKey}`}
-                    className={buttonClass({ variant: "text", className: "self-start" })}
-                >
-                    View event
-                </SlideLink>
+            {/* One action row, pinned to the bottom like the other dashboard cards' links.
+                The form brings its own Cancel / Check in, so the row steps aside for it. */}
+            {hasHub && !formOpen && (
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                    {checkedIn || !promptOn ? (
+                        <>
+                            {checkInOn && checkedIn && (
+                                <span className="inline-flex items-center gap-1.5 text-sm theme-subtext-color">
+                                    <Check size={16} className="theme-text-contrast" aria-hidden="true" />
+                                    You're checked in
+                                </span>
+                            )}
+                            {checkInOn && dismissed && !checkedIn && (
+                                <Button variant="text" className="-ml-4" onClick={() => changeDismissed(false)}>
+                                    Check in after all
+                                </Button>
+                            )}
+                            {showMatches ? (
+                                <SlideLink to={`/events/${eventKey}/comp`} className={buttonClass()}>
+                                    Go to matches
+                                </SlideLink>
+                            ) : hasPage ? (
+                                <SlideLink to={`/events/${eventKey}`} className={buttonClass()}>
+                                    View event
+                                </SlideLink>
+                            ) : null}
+                        </>
+                    ) : (
+                        <>
+                            {hasPage && (
+                                <SlideLink
+                                    to={`/events/${eventKey}`}
+                                    className={`min-h-11 md:min-h-10 flex items-center gap-1 rounded-lg text-sm font-semibold theme-text-contrast hover:underline ${focusRing}`}
+                                >
+                                    View event<ChevronRight size={16} aria-hidden="true" />
+                                </SlideLink>
+                            )}
+                            {offline ? (
+                                <p className="text-sm theme-subtext-color">Checking in to this event needs a connection.</p>
+                            ) : (
+                                <div className="ml-auto flex items-center">
+                                    <Button variant="text" className="-ml-2" onClick={() => changeDismissed(true)} disabled={checkedIn === null}>
+                                        Dismiss
+                                    </Button>
+                                    <Button onClick={() => setShowForm(true)} disabled={checkedIn === null}>
+                                        Check in
+                                    </Button>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
             )}
         </div>
     )

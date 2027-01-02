@@ -121,7 +121,8 @@ See [design-system/forms.md](design-system/forms.md) and [navigation](design-sys
 ### 3.4 Toggle switch
 
 - **Anatomy:** track (`w-11 h-6 radius-pill`) + thumb (`w-5 h-5 radius-pill`,
-  `bg-white`, always on a themed track so white is safe).
+  `--theme-bg` on, `--theme-outline` off). The track is `--theme-text-contrast` on and
+  `--theme-bg` off, so the thumb keeps 3:1 in every season; white does not.
 - **States:** on/off via track fill + thumb `translate-x`, both animated at
   `duration-base`. Disabled: `opacity-40` on the whole control.
 - **Rules:** this is the only boolean-control pattern. Don't use a checkbox styled as
