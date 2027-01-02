@@ -154,7 +154,8 @@ export default function OnboardingPageRouter() {
                     first_team_number: onTeam ? teamNumber   : null,
                 }),
             })
-            if (!res.ok) {
+            // 409: already set up (sent twice, or finished on another device), so just carry on in.
+            if (!res.ok && res.status !== 409) {
                 const data = await res.json().catch(() => ({}))
                 throw new Error(data?.detail ?? "Couldn't save your profile. Try again.")
             }

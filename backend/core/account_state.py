@@ -18,6 +18,10 @@ Keeping it current across server processes (Fly runs more than one machine):
   next reload; a new mutation path that forgets :func:`apply` is still bounded by
   the same ``MAX_AGE_SECONDS``.
 
+It is also where a request's role comes from: ``core.security.get_current_user``
+takes it from :func:`current`, not from the session cookie, so a demotion applies
+as quickly as a ban does.
+
 Enforcement (``assert_active``) raises the same 403s ``/auth/me`` historically
 raised, so hardening every endpoint on top of this is a dict lookup, not a DB
 hit. The one endpoint that must not read the cache is the login flow itself,
@@ -109,29 +113,42 @@ def _assert_entry_active(entry: dict) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account pending approval")
 
 
-async def assert_active(sub: str) -> None:
-    """Raise 403 if user ``sub`` is banned or pending approval; return otherwise.
+async def current(sub: str, *, onboarded: bool = False) -> dict | None:
+    """Return ``sub``'s account state, or ``None`` if the account no longer exists.
 
     Reads the in-memory cache (no DB) on the hot path. A ``sub`` absent from the
     cache -- a user created since the last refresh, e.g. mid-onboarding -- falls
-    back to a single authoritative DB read, so a cache miss fails safe rather
-    than open. A valid session whose user row no longer exists is denied.
+    back to a single authoritative DB read, which the cache then keeps.
+
+    :param sub: The authenticated user id (JWT ``sub`` claim).
+    :param onboarded: Whether the caller knows this user has finished onboarding
+        (their cookie says so). Nobody un-onboards, so a cached entry that
+        disagrees was loaded before they finished on another process, and the
+        row is read again instead of sending them back to onboarding.
+    """
+    await _ensure_fresh()
+    entry = _state.get(sub)
+    if entry is None or (onboarded and not entry["onboarding_complete"]):
+        row = await db.get_user(sub)
+        if row is None:
+            return None
+        apply(sub, row)
+        entry = _state[sub]
+    return entry
+
+
+async def assert_active(sub: str) -> None:
+    """Raise 403 if user ``sub`` is banned or pending approval; return otherwise.
+
+    See :func:`current` for where the state comes from. A valid session whose
+    user row no longer exists is denied.
 
     :param sub: The authenticated user id (JWT ``sub`` claim).
     :raises HTTPException: 403 if banned, pending approval, or the row is gone.
     """
-    await _ensure_fresh()
-    entry = _state.get(sub)
+    entry = await current(sub)
     if entry is None:
-        row = await db.get_user(sub)
-        if row is None:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account not found")
-        entry = {
-            "banned_at": row["banned_at"],
-            "role": row["role"],
-            "approved_by": row["approved_by"],
-            "onboarding_complete": row["onboarding_complete"],
-        }
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account not found")
     _assert_entry_active(entry)
 
 

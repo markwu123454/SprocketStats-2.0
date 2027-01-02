@@ -69,8 +69,8 @@ EMAIL_RATE_WINDOW = 60.0
 EMAIL_RATE_LIMIT = 10
 _email_attempts: dict[str, deque] = defaultdict(deque)
 
-# Not JWT_SECRET itself: get_current_user accepts any token signed with that,
-# and an email-level act token must never work as the member's own session.
+# Not JWT_SECRET itself, which signs sessions: an email-level act token must
+# never work as the member's own session.
 _BOARD_KEY = hashlib.sha256(f"sprocket-task-board|{JWT_SECRET}".encode()).hexdigest()
 
 Level = Literal["code", "email"]
