@@ -27,7 +27,7 @@ _SELECT_TASK = """
            CASE WHEN c.banned_at IS NULL THEN t.created_by END AS created_by,
            CASE WHEN f.banned_at IS NULL THEN t.finished_by END AS finished_by,
            CASE WHEN r.banned_at IS NULL THEN t.reviewed_by END AS reviewed_by,
-           t.event_key, t.created_at, t.updated_at,
+           t.event_key, t.uses_parts, t.created_at, t.updated_at,
            CASE WHEN a.banned_at IS NULL THEN a.display_name END AS assignee_name,
            CASE WHEN a.banned_at IS NULL AND NOT a.hide_picture THEN a.picture END AS assignee_picture,
            CASE WHEN c.banned_at IS NULL THEN c.display_name END AS created_by_name,
@@ -84,7 +84,12 @@ _UPDATABLE_COLUMNS = {
     "finished_by",
     "reviewed_by",
     "event_key",
+    "uses_parts",
 }
+
+
+class PartsStillLinkedError(Exception):
+    """A task can't drop its Parts section while live parts are linked to it."""
 
 
 async def list_tasks(event_key: str | None = None) -> list[asyncpg.Record]:
@@ -170,6 +175,7 @@ async def create_task(
     created_by: str,
     event_key: str | None = None,
     part_ids: list | None = None,
+    uses_parts: bool = False,
 ) -> asyncpg.Record:
     """Insert a new task and return it in the joined shape callers expect.
 
@@ -184,8 +190,9 @@ async def create_task(
             async with conn.transaction():
                 row = await conn.fetchrow(
                     """
-                    INSERT INTO tasks (title, area, bucket, priority, due_date, assignee_id, created_by, event_key)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    INSERT INTO tasks (title, area, bucket, priority, due_date, assignee_id, created_by, event_key,
+                                       uses_parts)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                     RETURNING id
                     """,
                     title,
@@ -196,6 +203,7 @@ async def create_task(
                     assignee_id,
                     created_by,
                     event_key,
+                    uses_parts or bool(part_ids),
                 )
                 if part_ids:
                     await insert_task_parts(conn, row["id"], part_ids, created_by)
@@ -222,6 +230,8 @@ async def update_task(task_id: str, fields: dict) -> asyncpg.Record | None:
     :param task_id: The task to update.
     :param fields: Column -> new value, restricted to `_UPDATABLE_COLUMNS`.
     :returns: The updated, joined task row, or `None` if `task_id` doesn't exist.
+    :raises PartsStillLinkedError: If `uses_parts` is being turned off while
+        live parts are linked.
     """
     if not fields:
         raise ValueError("update_task requires at least one field to set")
@@ -239,7 +249,23 @@ async def update_task(task_id: str, fields: dict) -> asyncpg.Record | None:
     query = f"UPDATE tasks SET {', '.join(set_clauses)}, updated_at = now() WHERE id = ${len(params)} RETURNING id"
     async with db_connection(DB_NAME) as conn:
         try:
-            row = await conn.fetchrow(query, *params)
+            if fields.get("uses_parts") is False:
+                async with conn.transaction():
+                    # Linking locks the task too, so none can land between the check and the write.
+                    await conn.execute("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", task_id)
+                    if await conn.fetchval(
+                        """
+                        SELECT 1 FROM task_parts tp JOIN parts p ON p.id = tp.part_id
+                        WHERE tp.task_id = $1 AND p.archived_at IS NULL LIMIT 1
+                        """,
+                        task_id,
+                    ):
+                        raise PartsStillLinkedError
+                    row = await conn.fetchrow(query, *params)
+            else:
+                row = await conn.fetchrow(query, *params)
+        except PartsStillLinkedError:
+            raise
         except Exception as e:
             logger.error("update_task failed: %s", e)
             raise HTTPException(status_code=500, detail="Failed to update task")
@@ -509,6 +535,7 @@ async def delete_task(task_id: str) -> bool:
 
 
 __all__ = [
+    "PartsStillLinkedError",
     "list_tasks",
     "get_task",
     "list_task_people",
