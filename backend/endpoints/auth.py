@@ -144,7 +144,7 @@ async def me(user: dict = Depends(get_current_user)):
     (the same cache-backed check every protected endpoint now runs), which raises
     a distinct 403 detail for "banned" vs "pending approval" so the login screen
     can tell them apart. Because the check reads a periodically-refreshed cache
-    rather than the DB, a ban or approval change takes effect within the refresh
+    rather than the DB, a ban, approval or role change takes effect within the refresh
     interval fleet-wide, not necessarily on the very next request.
 
     :param user: The authenticated user's JWT claims.
@@ -298,6 +298,15 @@ async def complete_onboarding(
     body: OnboardingRequest,
     user: dict = Depends(require_active),
 ):
+    """Save a new user's profile and the role they picked. Works once per account.
+
+    Afterwards only someone who manages members can change their role (see
+    ``endpoints.members``); otherwise an approved member could send this again
+    with a higher role.
+
+    :raises HTTPException: 400 for a student role without a school email; 409 if
+        the account has already onboarded.
+    """
     # Student roles are restricted to school accounts; the email comes from the
     # signed JWT (set from the Google profile), never from the request body.
     if not email_allowed_for_role(user.get("email"), body.role):
@@ -310,6 +319,8 @@ async def complete_onboarding(
         user["sub"], body.display_name, body.role, body.grade, body.team_year,
         body.first_program, body.first_team_number,
     )
+    if updated is None:
+        raise HTTPException(status_code=409, detail="You've already set up your profile. Ask a captain or mentor to change your role.")
     updated_dict = dict(updated)
     account_state.apply(user["sub"], updated_dict)
     session_jwt = issue_jwt(updated_dict)

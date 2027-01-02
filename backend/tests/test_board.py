@@ -6,6 +6,7 @@ table. The board cookie and act tokens are real, so these tests also cover
 how a board is set up and who may act on it.
 """
 
+import asyncio
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -180,7 +181,7 @@ def test_board_cookie_is_not_a_kiosk_or_a_session(board, store):
     with pytest.raises(Exception):
         jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     with pytest.raises(HTTPException):
-        get_current_user(auth_token=token)
+        asyncio.run(get_current_user(auth_token=token))
 
 
 async def test_attendance_kiosk_refuses_a_board_row(board, store):
@@ -336,7 +337,7 @@ def test_act_token_is_tied_to_its_board(board, store):
 def test_act_token_is_not_a_session(board, store):
     token = act(board, MEMBER, "email")["X-Board-Act"]
     with pytest.raises(HTTPException):
-        get_current_user(auth_token=token)
+        asyncio.run(get_current_user(auth_token=token))
 
 
 def test_expired_act_token(board, store):

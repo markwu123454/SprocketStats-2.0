@@ -259,7 +259,9 @@ def _row_to_message(r) -> dict:
         "target_roles": d["target_roles"],
         "sent_count": d["sent_count"],
         "delivered_count": int(d.get("delivered_count") or 0),
+        "partial_count": int(d.get("partial_count") or 0),
         "failed_count": int(d.get("failed_count") or 0),
+        "pending_count": int(d.get("pending_count") or 0),
         "created_by_name": d.get("created_by_name"),
         "created_at": d["created_at"].isoformat(),
     }

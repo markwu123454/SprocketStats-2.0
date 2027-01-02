@@ -27,7 +27,7 @@ what happened and what the user can do. Layout is the same on web and mobile unl
 | Not found | Icon, title, sentence, way back | `NotFoundPage` |
 | Action failed in a list | Snackbar with **Retry** | Above the tab bar on mobile, bottom start on web |
 | Can't reach the server, signed out | Danger notice under the sign-in button, which becomes **Continue offline** when the phone may sign in offline | Login sheet |
-| Offline, signed in | `OfflineLabel` ("Offline") in the top bar, nothing else | Top bar (the event hub's title row on phones) |
+| Offline, signed in | `OfflineLabel` ("Offline") in the top bar, nothing else | Top bar (under the page title on phones) |
 
 ## Offline
 

@@ -90,7 +90,16 @@ async def ensure_code_number(user_id: str) -> int | None:
 async def update_user_onboarding(
     user_id: str, display_name: str, role: str, grade: str | None, team_year: str | None,
     first_program: str | None = None, first_team_number: int | None = None,
-) -> asyncpg.Record:
+) -> asyncpg.Record | None:
+    """Save a new user's onboarding answers, once.
+
+    Only a user who hasn't onboarded yet is updated: the role is self-selected
+    here, so letting it run again would let any member pick a new one. An
+    approval given before they chose a role doesn't carry over to it either.
+
+    :returns: The updated row, or None when they have already onboarded (or
+        there is no such user).
+    """
     async with db_connection(DB_NAME) as conn:
         try:
             return await conn.fetchrow(
@@ -107,8 +116,9 @@ async def update_user_onboarding(
                     -- COALESCE keeps any real Google value and never clobbers it.
                     name         = COALESCE(name, $2),
                     given_name   = COALESCE(given_name, $2),
+                    approved_by  = CASE WHEN role IS DISTINCT FROM $3 THEN NULL ELSE approved_by END,
                     onboarding_complete = true
-                WHERE id = $1
+                WHERE id = $1 AND NOT onboarding_complete
                 RETURNING *
                 """,
                 user_id,

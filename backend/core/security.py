@@ -71,7 +71,7 @@ def set_auth_cookie(response, token: str):
     )
 
 
-def get_current_user(auth_token: str | None = Cookie(default=None)) -> dict:
+async def get_current_user(auth_token: str | None = Cookie(default=None)) -> dict:
     """FastAPI dependency that authenticates the request from the JWT cookie.
 
     Decodes and validates the ``auth_token`` cookie and returns the JWT claims
@@ -79,18 +79,33 @@ def get_current_user(auth_token: str | None = Cookie(default=None)) -> dict:
     only — it does not enforce any role/permission. Use :func:`require_access`
     to additionally gate an endpoint on a role or capability.
 
+    ``role`` and ``onboarding_complete`` are the account's current values (from
+    the ``account_state`` cache), not the ones in the cookie: a cookie lasts 7
+    days, and someone demoted in the meantime must not keep their old role's
+    permissions until it expires. An account that no longer exists has no role.
+
     :param auth_token: The ``auth_token`` cookie value, injected by FastAPI.
-    :returns: The decoded JWT claims dict for the current user.
+    :returns: The JWT claims dict for the current user, with their current role.
     :raises HTTPException: 401 if the token is missing, expired, or invalid.
     """
     if not auth_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     try:
-        return jwt.decode(auth_token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        claims = jwt.decode(auth_token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except ExpiredSignatureError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired")
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
+    # Kiosk cookies are signed with the same secret, and older ones name a person. They
+    # carry a `purpose`, which a session never does: one must not work as their sign-in.
+    if "purpose" in claims or not claims.get("sub"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
+    account = await account_state.current(claims["sub"], onboarded=bool(claims.get("onboarding_complete")))
+    return {
+        **claims,
+        "role": account["role"] if account else None,
+        "onboarding_complete": bool(account and account["onboarding_complete"]),
+    }
 
 
 async def require_active(user: dict = Depends(get_current_user)) -> dict:
@@ -151,7 +166,7 @@ def require_access(
 
       * **login** — always enforced. The wrapped :func:`get_current_user` rejects
         an unauthenticated request with 401 before any role/permission check runs.
-      * **role** — if ``roles`` is given, the caller's ``role`` claim must be one
+      * **role** — if ``roles`` is given, the caller's current role must be one
         of them, else 403. Omit ``roles`` to allow any authenticated role.
       * **permissions** — if ``permissions`` is given, the caller's role policy
         must grant the capability path(s), else 403. Omit to skip capability

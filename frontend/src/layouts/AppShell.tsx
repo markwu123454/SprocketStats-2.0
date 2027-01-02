@@ -181,11 +181,14 @@ export default function AppShell() {
                         )}
                     </div>
 
-                    {/* Phones: the title centred in the bar. */}
+                    {/* Phones: the title centred in the bar, with "Offline" under it (a long title leaves no room beside it). */}
                     {pageHeader && (
-                        <div className="md:hidden absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[60%] flex items-center gap-1.5 pointer-events-none">
-                            <h1 className="min-w-0 truncate text-xl font-bold theme-h1-color">{pageHeader.title}</h1>
-                            {pageHeader.badge && <HeaderBadge badge={pageHeader.badge} />}
+                        <div className="md:hidden absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[60%] flex flex-col items-center pointer-events-none">
+                            <div className="max-w-full flex items-center gap-1.5">
+                                <h1 className="min-w-0 truncate text-xl font-bold theme-h1-color">{pageHeader.title}</h1>
+                                {pageHeader.badge && <HeaderBadge badge={pageHeader.badge} />}
+                            </div>
+                            {offline && <OfflineLabel className="leading-none" />}
                         </div>
                     )}
 

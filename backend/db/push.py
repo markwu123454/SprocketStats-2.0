@@ -541,26 +541,45 @@ async def create_push_message(
 async def list_push_messages() -> list[asyncpg.Record]:
     """Send history for the Push Notifications page, with live delivery tallies.
 
-    ``delivered_count``/``failed_count`` are computed the same way as
-    ``list_push_deliveries``'s per-row status (including the 10-minute
-    timeout window), just aggregated per message instead of per device.
+    The ``*_count`` tallies count people, not devices, and sort each person
+    exactly as the push's own page does (``get_push_deliveries``): delivered or
+    failed when all of their devices were, partial when only some were
+    delivered, pending otherwise. They use the same 10-minute timeout window as
+    ``list_push_deliveries`` and leave out the same people. ``sent_count`` is
+    the number of devices at send time.
     """
     async with db_connection(DB_NAME) as conn:
         try:
             return await conn.fetch(
                 """
+                WITH people AS (
+                    -- One row per person a push went to. A deleted member's devices
+                    -- can't be grouped, so each counts on its own.
+                    SELECT d.push_message_id,
+                           COUNT(*) AS devices,
+                           COUNT(*) FILTER (WHERE d.status = 'delivered') AS delivered,
+                           COUNT(*) FILTER (
+                               WHERE d.status = 'failed'
+                                  OR (d.status = 'sent' AND d.created_at < now() - interval '10 minutes')
+                           ) AS failed
+                    FROM push_delivery_logs d
+                    LEFT JOIN users du ON du.id = d.user_id
+                    WHERE du.banned_at IS NULL
+                    GROUP BY d.push_message_id, COALESCE(d.user_id, 'device:' || CAST(d.id AS TEXT))
+                ), tallies AS (
+                    SELECT push_message_id,
+                           COUNT(*) FILTER (WHERE delivered = devices) AS delivered_count,
+                           COUNT(*) FILTER (WHERE delivered > 0 AND delivered < devices) AS partial_count,
+                           COUNT(*) FILTER (WHERE failed = devices) AS failed_count,
+                           COUNT(*) FILTER (WHERE delivered = 0 AND failed < devices) AS pending_count
+                    FROM people
+                    GROUP BY push_message_id
+                )
                 SELECT m.*, CASE WHEN u.banned_at IS NULL THEN u.display_name END AS created_by_name,
-                       COUNT(*) FILTER (WHERE d.status = 'delivered' AND du.banned_at IS NULL) AS delivered_count,
-                       COUNT(*) FILTER (
-                           WHERE (d.status = 'failed'
-                                  OR (d.status = 'sent' AND d.created_at < now() - interval '10 minutes'))
-                             AND du.banned_at IS NULL
-                       ) AS failed_count
+                       t.delivered_count, t.partial_count, t.failed_count, t.pending_count
                 FROM push_messages m
                 LEFT JOIN users u ON u.id = m.created_by
-                LEFT JOIN push_delivery_logs d ON d.push_message_id = m.id
-                LEFT JOIN users du ON du.id = d.user_id
-                GROUP BY m.id, u.display_name, u.banned_at
+                LEFT JOIN tallies t ON t.push_message_id = m.id
                 ORDER BY m.created_at DESC
                 """
             )

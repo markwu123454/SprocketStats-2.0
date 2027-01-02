@@ -182,6 +182,37 @@ describe("tasks page", () => {
         expect(button("Filter, 1 active")).toBeTruthy()
     })
 
+    const wideScreen = () => Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true })
+    const noteBox = () => document.querySelector<HTMLTextAreaElement>("textarea[aria-label='Add a note']")!
+
+    it("keeps an unposted note with its own task when another is opened beside it", async () => {
+        wideScreen()
+        mocks.addNote.mockResolvedValue({ id: "n1", body: "For B", author_id: "u1", author_name: "Test", author_picture: null, created_at: "2026-03-01T00:00:00Z" })
+        await renderPage(makeBoard({ tasks: [task(), task({ id: "t2", title: "Cut plates" })] }))
+        await click("Open Order bearings")
+        await type(noteBox(), "For A")
+        await click("Open Cut plates")
+        expect(noteBox().value).toBe("")
+        await type(noteBox(), "For B")
+        await click("Post note")
+        expect(mocks.addNote.mock.calls).toEqual([["t2", "For B"]])
+        await click("Open Order bearings")
+        expect(noteBox().value).toBe("For A")
+    })
+
+    it("keeps the details open when claiming empties the view, and brings back New task once closed", async () => {
+        wideScreen()
+        const unclaimed = task({ assignee_id: null, assignee_name: null })
+        await renderPage(makeBoard({ tasks: [unclaimed] }))
+        await act(async () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find(b => b.textContent?.startsWith("Unclaimed"))!.click())
+        await click("Open Order bearings")
+        await renderPage(makeBoard({ tasks: [task()] }))
+        expect(host.textContent).toContain("Nothing unclaimed")
+        expect(document.querySelector("aside[aria-label='Task details']")).not.toBeNull()
+        await click("Close task details")
+        expect(button("New task")).toBeTruthy()
+    })
+
     it("lets a failed notes load be retried", async () => {
         mocks.fetchNotes.mockRejectedValueOnce(new Error("network"))
         await renderPage(makeBoard({ tasks: [task()] }))
