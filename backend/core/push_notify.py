@@ -216,10 +216,12 @@ def notify_task_assigned(task, assignee_id: str, actor: dict, as_contributor: bo
     queue_push_later([assignee_id], "task_assigned", "New task", body, "/tasks", f"task-{task['id']}")
 
 
+def _part_url(part, questions: bool = False) -> str:
+    return f"/parts?part={part['id']}" + ("&questions=1" if questions else "")
+
+
 def _queue_part_push(part, user_id: str, title: str, body: str) -> None:
-    queue_push_later(
-        [user_id], "task_assigned", title, body, f"/parts?part={part['id']}", f"part-{part['id']}"
-    )
+    queue_push_later([user_id], "part_update", title, body, _part_url(part), f"part-{part['id']}")
 
 
 # A push service may refuse more than 4096 bytes, and one non-ASCII character
@@ -275,9 +277,60 @@ def notify_part_note(part, recipients: list[str], actor: dict, body: str) -> Non
     if not recipients:
         return
     queue_push_later(
-        recipients, "task_assigned", f"{_who(actor)} on {part['name']}", _cut(body),
-        f"/parts?part={part['id']}&questions=1", f"part-notes-{part['id']}",
+        recipients, "part_update", f"{_who(actor)} on {part['name']}", _cut(body),
+        _part_url(part, questions=True), f"part-notes-{part['id']}",
     )
+
+
+def notify_part_problem(part, recipients: list[str], body: str) -> None:
+    """A problem goes to the same people as a question, in its place."""
+    if not recipients:
+        return
+    queue_push_later(
+        recipients, "part_update", f"Problem with {part['name']}", _cut(body),
+        _part_url(part, questions=True), f"part-notes-{part['id']}",
+    )
+
+
+def notify_part_fixed(part, reporter_id: str | None, body: str) -> None:
+    """Tell whoever reported a problem that it is fixed; ``db.resolve_part_problem``
+    names nobody when they fixed it themselves."""
+    if reporter_id is None:
+        return
+    queue_push_later(
+        [reporter_id], "part_update", f"Fixed: {part['name']}", _cut(body),
+        _part_url(part, questions=True), f"part-notes-{part['id']}",
+    )
+
+
+def notify_part_ready(part, maker_id: str, actor: dict) -> None:
+    if maker_id == actor["sub"]:
+        return
+    _queue_part_push(part, maker_id, "Ready to make", f"{part['name']} is ready to make")
+
+
+# Uploading several files, or several versions in a row, is one change to the shop.
+_DRAWING_PUSH_WINDOW = 60.0
+
+
+async def _queue_drawing_push(part, recipients: list[str]) -> None:
+    if not VAPID_PRIVATE_KEY:
+        return
+    tag = f"part-drawing-{part['id']}"
+    push = OutboxPush(
+        "part_update", "Stop and check the drawing", f"{part['name']} has a new drawing", _part_url(part), tag,
+        datetime.now(timezone.utc) + PUSH_EXPIRY, recipients,
+    )
+    try:
+        if await db.enqueue_push_once(tag, _DRAWING_PUSH_WINDOW, push):
+            kick_outbox()
+    except Exception as e:
+        logger.warning("drawing push failed: %s", e)
+
+
+def notify_part_drawing(part, recipients: list[str]) -> None:
+    """Warn the people making a part that its drawing changed, once per upload."""
+    fire_and_forget(_queue_drawing_push(part, recipients))
 
 
 # ── Meeting absences ───────────────────────────────────────────────────────────
@@ -474,7 +527,12 @@ __all__ = [
     "queue_push",
     "queue_push_later",
     "notify_task_assigned",
-    "notify_part_assigned",
+    "notify_part_helper_added",
+    "notify_part_note",
+    "notify_part_problem",
+    "notify_part_fixed",
+    "notify_part_ready",
+    "notify_part_drawing",
     "notify_part_handed",
     "notify_part_replaced",
     "absence_push",

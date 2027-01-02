@@ -12,7 +12,7 @@ from typing import NamedTuple
 import asyncpg
 from fastapi import HTTPException
 
-from core.permissions import can_see_parts, may_be_on_part
+from core.permissions import may_be_on_part
 from .connection import DB_NAME, db_connection
 
 logger = logging.getLogger(__name__)
@@ -95,6 +95,13 @@ _SELECT_PART = """
             LEFT JOIN users nu ON nu.id = n.author_id
             WHERE n.part_id = p.id AND nu.banned_at IS NULL
             ORDER BY n.created_at DESC, n.id DESC LIMIT 1) AS last_note_id,
+           (SELECT count(*) FROM part_notes n
+            LEFT JOIN users nu ON nu.id = n.author_id
+            WHERE n.part_id = p.id AND n.is_problem AND n.resolved_at IS NULL
+              AND nu.banned_at IS NULL) AS problem_count,
+           -- When the shop needs it: the soonest of its unfinished tasks.
+           (SELECT min(t.due_date) FROM task_parts l JOIN tasks t ON t.id = l.task_id
+            WHERE l.part_id = p.id AND t.status <> 'done') AS due_date,
            COALESCE(
                (SELECT json_agg(json_build_object(
                            'id', u.id, 'display_name', u.display_name,
@@ -292,13 +299,14 @@ async def _visible(conn, user_id: str | None) -> str | None:
 
 
 async def _replaced(conn, user_id: str | None) -> str | None:
-    """Who to tell that they lost a role: nobody if they can't see parts any more."""
+    """`user_id` if they are still someone a part is pushed to, as when they lose a
+    role: a member who can see parts, and so has a switch for it."""
     if user_id is None:
         return None
     person = await conn.fetchrow(
         "SELECT role, approved_by, onboarding_complete, banned_at FROM users WHERE id = $1", user_id,
     )
-    return user_id if person is not None and can_see_parts(person) else None
+    return user_id if person is not None and may_be_on_part(person) else None
 
 
 async def _drop_contributor(conn, part_id, user_id: str) -> None:
@@ -529,9 +537,11 @@ async def progress_part(part_id, expected_stage: str, stage: str | None, qty_mad
 _SELECT_PART_NOTE = """
     SELECT n.*,
            u.display_name AS author_name,
-           CASE WHEN u.hide_picture THEN NULL ELSE u.picture END AS author_picture
+           CASE WHEN u.hide_picture THEN NULL ELSE u.picture END AS author_picture,
+           CASE WHEN r.banned_at IS NULL THEN r.display_name END AS resolved_by_name
     FROM part_notes n
     LEFT JOIN users u ON u.id = n.author_id
+    LEFT JOIN users r ON r.id = n.resolved_by
 """
 
 
@@ -549,10 +559,11 @@ async def get_part_note(note_id) -> asyncpg.Record | None:
         return await conn.fetchrow(_SELECT_PART_NOTE + " WHERE n.id = $1", note_id)
 
 
-async def create_part_note(part_id, author_id: str, body: str):
+async def create_part_note(part_id, author_id: str, body: str, is_problem: bool = False):
     """Write a note on a part. Returns the note, the part's id and name, and who
     should hear of it: the designer, the maker and everyone who wrote on the part
-    before, once each, without the author or anyone who can't see parts any more.
+    before, once each, without the author or anyone no longer a member who can
+    see parts.
     None if there is no such part.
 
     :raises PartArchivedError: If the part is archived.
@@ -563,8 +574,8 @@ async def create_part_note(part_id, author_id: str, body: str):
             if part is None:
                 return None
             note_id = await conn.fetchval(
-                "INSERT INTO part_notes (part_id, author_id, body) VALUES ($1, $2, $3) RETURNING id",
-                part_id, author_id, body,
+                "INSERT INTO part_notes (part_id, author_id, body, is_problem) VALUES ($1, $2, $3, $4) RETURNING id",
+                part_id, author_id, body, is_problem,
             )
             people = await conn.fetch(
                 """
@@ -578,8 +589,38 @@ async def create_part_note(part_id, author_id: str, body: str):
                 """,
                 part_id, author_id,
             )
-    recipients = [p["id"] for p in people if can_see_parts(p)]
+    recipients = [p["id"] for p in people if may_be_on_part(p)]
     return await get_part_note(note_id), {"id": part["id"], "name": part["name"]}, recipients
+
+
+async def resolve_part_problem(part_id, note_id, actor_id: str, resolved: bool):
+    """Mark a problem fixed, or open again; doing either twice changes nothing.
+    Returns the note, the part's id and name, and who to tell it is fixed: whoever
+    reported it, if that is someone else still a member who can see parts. None if the part
+    has no such problem (a banned author's is hidden, so it counts as none).
+
+    :raises PartArchivedError: If the part is archived.
+    """
+    query = _SELECT_PART_NOTE + " WHERE n.id = $1 AND n.part_id = $2 AND n.is_problem AND u.banned_at IS NULL"
+    async with _query("resolve_part_problem", "Failed to update the problem") as conn:
+        async with conn.transaction():
+            part = await _lock_part(conn, part_id)
+            if part is None:
+                return None
+            note = await conn.fetchrow(query, note_id, part_id)
+            if note is None:
+                return None
+            reporter = None
+            if (note["resolved_at"] is not None) != resolved:
+                await conn.execute(
+                    "UPDATE part_notes SET resolved_at = CASE WHEN $2::boolean THEN now() END, "
+                    "resolved_by = $3 WHERE id = $1",
+                    note_id, resolved, actor_id if resolved else None,
+                )
+                if resolved and note["author_id"] != actor_id:
+                    reporter = await _replaced(conn, note["author_id"])
+                note = await conn.fetchrow(query, note_id, part_id)
+    return note, {"id": part["id"], "name": part["name"]}, reporter
 
 
 async def delete_part_note(part_id, note_id) -> None:
@@ -712,6 +753,7 @@ __all__ = [
     "get_part_note",
     "create_part_note",
     "delete_part_note",
+    "resolve_part_problem",
     "list_parts",
     "get_part",
     "list_part_tasks",

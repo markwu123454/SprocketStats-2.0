@@ -13,10 +13,10 @@ import PartQuestions from "@/components/parts/PartQuestions"
 import PartTasks from "@/components/parts/PartTasks"
 import { countChange, nextStep, stageChoices } from "@/lib/partRules"
 import { PROCESS_LABEL, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
-import { MONTHS } from "@/lib/taskFormat"
+import { DANGER_RED, MONTHS } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
 import { useSettled } from "@/lib/useSettled"
-import { typeH2, typeTitle } from "@/lib/uiClasses"
+import { focusRing, typeH2, typeTitle } from "@/lib/uiClasses"
 
 const labelClass = `${typeH2} theme-subtext-color`
 // A disabled button loses focus, so one waiting on a save only says it is.
@@ -75,6 +75,17 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
         question.current?.scrollIntoView?.({ block: "center" })
         question.current?.focus({ preventScroll: true })
     }
+    // The newest open problem's text, once the thread has loaded. The line is there before it,
+    // from the part's own count, so nothing below moves under a finger.
+    const [problem, setProblem] = useState<{ id: string; body: string } | null>(null)
+    const body = useRef<HTMLDivElement>(null)
+    // Focus goes along, so the next Tab carries on from the message.
+    const showProblem = () => {
+        const target = (problem && body.current?.querySelector<HTMLElement>(`[data-note-id="${problem.id}"]`))
+            || body.current?.querySelector<HTMLElement>("[data-questions]")
+        target?.scrollIntoView?.({ block: "center" })
+        target?.focus({ preventScroll: true })
+    }
     const people = <PartPeople part={part} board={board} onAsk={ask} />
     const rows: [string, ReactNode][] = [
         ...(readOnly ? [["Stage", stageText], ["Quantity", count]] as [string, ReactNode][] : []),
@@ -82,7 +93,16 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     ]
 
     return (
-        <div className="flex flex-col gap-5">
+        <div ref={body} className="flex flex-col gap-5">
+            {!!part.problem_count && !board.offline && (
+                <button type="button" onClick={showProblem} className={`min-h-11 text-left text-sm cursor-pointer rounded-lg ${focusRing}`} style={{ color: DANGER_RED }}>
+                    {/* Two lines fit in the height it already has. */}
+                    <span className="line-clamp-2 break-words">
+                        <span className="font-semibold">{problem ? "Problem:" : "Problem"}</span>{problem && ` ${problem.body}`}
+                    </span>
+                </button>
+            )}
+
             <PartDrawings part={part} board={board} />
 
             {!readOnly && (
@@ -141,7 +161,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
 
             {!hideTasks && !board.offline && <PartTasks part={part} board={board} />}
 
-            <PartQuestions part={part} board={board} inputRef={question} />
+            <PartQuestions part={part} board={board} inputRef={question}
+                onNotes={notes => setProblem(notes.filter(n => n.is_problem && !n.resolved_at).pop() ?? null)} />
 
             <div className="border-t theme-border pt-3 flex flex-col gap-2">
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs theme-subtext-color">

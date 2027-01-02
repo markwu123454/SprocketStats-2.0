@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     perms: {} as Record<string, Record<string, boolean>>, offline: false,
     fetchParts: vi.fn(), fetchPart: vi.fn(), createPart: vi.fn(), updatePart: vi.fn(),
     progressPart: vi.fn(), archivePart: vi.fn(), restorePart: vi.fn(), confirmDialog: vi.fn(),
+    fetchPartNotes: vi.fn(), resolvePartNote: vi.fn(),
 }))
 vi.mock("@/contexts/authContext", () => ({
     useOnboardedUser: () => ({ id: "u1", permissions: mocks.perms }),
@@ -21,6 +22,7 @@ vi.mock("@/lib/partsApi", async original => ({
     ...await original<typeof import("@/lib/partsApi")>(),
     fetchParts: mocks.fetchParts, fetchPart: mocks.fetchPart, createPart: mocks.createPart, updatePart: mocks.updatePart,
     progressPart: mocks.progressPart, archivePart: mocks.archivePart, restorePart: mocks.restorePart,
+    fetchPartNotes: mocks.fetchPartNotes, resolvePartNote: mocks.resolvePartNote,
 }))
 
 import PartFormSheet from "@/components/parts/PartFormSheet"
@@ -92,6 +94,7 @@ beforeEach(() => {
     mocks.fetchParts.mockImplementation(async (archived?: boolean) => archived ? [] : [plate, spacer])
     mocks.fetchPart.mockResolvedValue({ ...plate, tasks: [] })
     mocks.confirmDialog.mockResolvedValue(true)
+    mocks.fetchPartNotes.mockResolvedValue([])
     store = createBootstrapLatest()
     localStorage.clear()
     host = document.body.appendChild(document.createElement("div"))
@@ -542,9 +545,132 @@ describe("sorting", () => {
         width(340)
         await renderPage()
         await click("Sort: Newest")
-        expect(options()).toEqual(["Newest", "Recently changed", "Name", "Part number", "Stage", "Subsystem", "Process"])
+        expect(options()).toEqual(["Newest", "Recently changed", "Due date", "Name", "Part number", "Stage", "Subsystem", "Process"])
         await choose("Name")
         expect(button("Sort: Name")).toBeTruthy()
         expect(localStorage.getItem("parts-sort")).toBe("name")
+    })
+})
+
+describe("to make", () => {
+    const SHOP = { ...MAKER, subteam: "manufacturing" } as unknown as typeof CAPTAIN
+    const made = (id: string, name: string, over: Partial<Part>) =>
+        part({ id, name, part_number: null, stage: "ready", qty_made: 0, ...over })
+    const queue = [
+        made("late", "Late", { process: "mill", due_date: "2030-03-09" }),
+        made("soon", "Soon", { process: "mill", due_date: "2020-01-13", problem_count: 1 }),
+        made("old", "Old", { process: "mill", created_at: "2026-09-01T00:00:00Z" }),
+        made("new", "New", { process: "mill", created_at: "2026-11-01T00:00:00Z" }),
+        made("none", "Loose", { process: null }),
+        made("lathe", "Shaft", { process: "lathe" }),
+        made("draft", "Draft", { stage: "design" }),
+        made("done", "Done", { stage: "made" }),
+    ]
+    const headings = () => [...document.querySelectorAll("li h2 span:first-child")].map(h => h.textContent)
+    const ids = () => [...document.querySelectorAll("li[data-part-id]")].map(r => r.getAttribute("data-part-id"))
+    const picked = () => document.querySelector("[role=radio][aria-checked=true]")!.textContent
+    beforeEach(() => { mocks.fetchParts.mockImplementation(async () => queue) })
+
+    it("is where manufacturing opens, grouped by process, soonest and then oldest first", async () => {
+        mocks.perms = SHOP
+        await renderPage()
+        expect(picked()).toBe("To make 6")
+        expect(headings()).toEqual(["Lathe", "Mill", "No process"])
+        expect(ids()).toEqual(["lathe", "soon", "late", "old", "new", "none"])
+        expect(row("Soon")!.textContent).toContain("Due Jan 13")
+        expect(row("Soon")!.textContent).toContain("Problem")
+        expect(row("Late")!.textContent).not.toContain("Problem")
+        // No stage filter or sort of its own.
+        expect(find("Stage: All stages")).toBeUndefined()
+        expect(find("Sort: Newest")).toBeUndefined()
+        await type(document.querySelector<HTMLInputElement>("input[type=search]")!, "so")
+        expect(ids()).toEqual(["soon"])
+    })
+
+    it("is not where anyone else opens, and an address that names a view wins", async () => {
+        await renderPage()
+        expect(picked()).toBe("All 8")
+        act(() => root.unmount())
+        root = createRoot(host)
+        mocks.perms = SHOP
+        await renderPage("/parts?view=all")
+        expect(picked()).toBe("All 8")
+        await click("To make 6")
+        expect(search).toBe("?view=make")
+    })
+
+    it("opens a linked part over the view, whether or not it is in it", async () => {
+        mocks.perms = SHOP
+        await renderPage("/parts?part=draft")
+        expect(picked()).toBe("To make 6")
+        expect(panel()!.querySelector("h2")!.textContent).toBe("Draft")
+    })
+
+    it("keeps a part in place once made, until its Undo goes", async () => {
+        mocks.perms = SHOP
+        mocks.progressPart.mockImplementation(async () => ({ ...queue[5], stage: "made", qty_made: 4, updated_at: "2027-01-02T00:00:00Z" }))
+        mocks.fetchParts.mockImplementation(async () => [{ ...queue[5], stage: "making" }])
+        await renderPage()
+        await click("Mark made, Shaft")
+        expect(ids()).toEqual(["lathe"])
+        expect(find("Undo, Shaft")).toBeTruthy()
+    })
+
+    it("says so when there is nothing to make", async () => {
+        mocks.perms = SHOP
+        mocks.fetchParts.mockImplementation(async () => [queue[6]])
+        await renderPage()
+        expect(host.textContent).toContain("Nothing to make right now")
+    })
+
+    it("counts only live parts while the list shows the archived ones", async () => {
+        const gone = made("gone", "Gone", { archived_at: "2026-12-01T00:00:00Z" })
+        mocks.fetchParts.mockImplementation(async (archived?: boolean) => archived ? [gone] : queue)
+        await renderPage()
+        await click("Filter")
+        await act(async () => labelled("Show archived")!.click())
+        expect(ids()).toEqual(["gone"])
+        expect([...document.querySelectorAll("[role=radio]")].map(r => r.textContent)).toContain("To make 6")
+    })
+
+    it("sorts by due date with the finished parts last and undated", async () => {
+        localStorage.setItem("parts-sort", "due")
+        mocks.fetchParts.mockImplementation(async () => [
+            made("done", "Done", { stage: "installed", due_date: "2020-01-01" }),
+            made("open", "Open", { due_date: "2030-01-13" }),
+            made("someday", "Someday", {}),
+        ])
+        await renderPage()
+        expect(ids()).toEqual(["open", "someday", "done"])
+        expect(row("Open")!.textContent).toContain("Due Jan 13")
+        expect(row("Done")!.textContent).not.toContain("Due")
+    })
+
+    it("has the problem line in place before its text, and it goes to the message until fixed", async () => {
+        const note = {
+            id: "n1", part_id: "soon", author_id: "u2", author_name: "Maya", author_picture: null, body: "Bore is over",
+            created_at: "2027-01-01T00:00:00Z", is_problem: true, resolved_at: null as string | null, resolved_by_name: null,
+        }
+        let loaded!: (notes: unknown[]) => void
+        mocks.fetchPartNotes.mockImplementation(() => new Promise(resolve => { loaded = resolve }))
+        mocks.resolvePartNote.mockResolvedValue({ ...note, resolved_at: "2027-01-02T00:00:00Z" })
+        mocks.perms = { ...SHOP, tasks: { participate: true } } as unknown as typeof CAPTAIN
+        await renderPage("/parts?view=make&part=soon")
+        const line = () => [...panel()!.querySelectorAll("button")].find(b => /^Problem(:|$)/.test(b.textContent!))
+        expect(line()!.textContent).toBe("Problem")
+        await act(async () => line()!.click())
+        expect(document.activeElement).toBe(panel()!.querySelector("[data-questions]"))
+        await act(async () => loaded([note]))
+        expect(line()!.textContent).toBe("Problem: Bore is over")
+        await act(async () => line()!.click())
+        expect(document.activeElement).toBe(panel()!.querySelector("[data-note-id=n1]"))
+        await click("Mark fixed")
+        expect(line()).toBeUndefined()
+    })
+
+    it("shows only its two counts on a phone", async () => {
+        width(340)
+        await renderPage()
+        expect([...document.querySelectorAll("[role=radio]")].map(r => r.textContent)).toEqual(["Mine", "To make 6", "All", "Inventory"])
     })
 })

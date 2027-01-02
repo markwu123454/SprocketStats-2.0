@@ -9,6 +9,7 @@ so they can't deadlock each other, and nothing here touches storage.
 
 import asyncpg
 
+from core.permissions import may_be_on_part
 from .parts import PartArchivedError, PartError, _hand_over, _query, _visible
 
 
@@ -46,7 +47,9 @@ async def get_part_file(file_id) -> asyncpg.Record | None:
 # FOR UPDATE rather than SHARE: these writes go on to update the part row, and
 # two holders of a share lock doing that would deadlock.
 async def _lock_part(conn, part_id) -> asyncpg.Record | None:
-    return await conn.fetchrow("SELECT id, designer_id, archived_at FROM parts WHERE id = $1 FOR UPDATE", part_id)
+    return await conn.fetchrow(
+        "SELECT id, name, stage, designer_id, archived_at FROM parts WHERE id = $1 FOR UPDATE", part_id,
+    )
 
 
 async def _lock_file(conn, file_id):
@@ -71,6 +74,36 @@ async def _touch_part(conn, part_id) -> None:
     # Not now(), for the reason given in confirm_part_file: updated_at mustn't
     # go backwards.
     await conn.execute("UPDATE parts SET updated_at = clock_timestamp() WHERE id = $1", part_id)
+
+
+# A STEP is a model to look at; the shop works from these.
+_DRAWING_KINDS = ("pdf", "dxf")
+
+_MAIN_FILE = (
+    "SELECT id FROM part_files WHERE part_id = $1 AND kind = $2 AND confirmed_at IS NOT NULL "
+    "ORDER BY main_at DESC, id DESC LIMIT 1"
+)
+
+
+async def _drawing_notice(conn, part, kind: str, actor_id: str):
+    """The part's id and name and who has to stop and look, when its main drawing
+    changes while it is being made: the maker and helpers, without whoever changed
+    it. None when there is nobody to tell."""
+    if kind not in _DRAWING_KINDS or part["stage"] not in ("ready", "making"):
+        return None
+    people = await conn.fetch(
+        """
+        SELECT id, role, approved_by, onboarding_complete, banned_at FROM users
+        WHERE id <> $2 AND id IN (
+            SELECT maker_id FROM parts WHERE id = $1
+            UNION SELECT user_id FROM part_contributors WHERE part_id = $1
+        )
+        ORDER BY id
+        """,
+        part["id"], actor_id,
+    )
+    recipients = [p["id"] for p in people if may_be_on_part(p)]
+    return ({"id": part["id"], "name": part["name"]}, recipients) if recipients else None
 
 
 async def add_part_file(
@@ -106,9 +139,10 @@ async def add_part_file(
     return [r["storage_key"] for r in stale]
 
 
-async def confirm_part_file(file_id):
+async def confirm_part_file(file_id, actor_id: str):
     """Mark a file as checked, which makes it the main one of its kind. Returns
-    the part id, or None if the file is gone. Confirming twice changes nothing.
+    the part id and the `_drawing_notice` to send (or None), or None if the file
+    is gone. Confirming twice changes nothing.
     A drawing on a part with no designer makes whoever added it the designer.
 
     :raises PartArchivedError: If the part was archived meanwhile.
@@ -119,6 +153,7 @@ async def confirm_part_file(file_id):
             if locked is None:
                 return None
             part, file = locked
+            notice = None
             if file["confirmed_at"] is None:
                 _require_live(part)
                 # Not now(): that is when the transaction began, which can be
@@ -133,12 +168,13 @@ async def confirm_part_file(file_id):
                     await _hand_over(conn, file["part_id"], part, "designer", uploader, uploader)
                 # Last: the handover's now() is earlier than this clock time.
                 await _touch_part(conn, file["part_id"])
-            return file["part_id"]
+                notice = await _drawing_notice(conn, part, file["kind"], actor_id)
+            return file["part_id"], notice
 
 
-async def make_main_part_file(file_id):
-    """Make a checked file the main one of its kind. Returns the part id, or
-    None if there is no such checked file.
+async def make_main_part_file(file_id, actor_id: str):
+    """Make a checked file the main one of its kind. Returns what
+    `confirm_part_file` does, or None if there is no such checked file.
 
     :raises PartArchivedError: If the part is archived.
     """
@@ -149,9 +185,11 @@ async def make_main_part_file(file_id):
                 return None
             part, file = locked
             _require_live(part)
+            main = await conn.fetchval(_MAIN_FILE, file["part_id"], file["kind"])
             await conn.execute("UPDATE part_files SET main_at = clock_timestamp() WHERE id = $1", file_id)
             await _touch_part(conn, file["part_id"])
-            return file["part_id"]
+            notice = None if main == file_id else await _drawing_notice(conn, part, file["kind"], actor_id)
+            return file["part_id"], notice
 
 
 async def discard_unconfirmed_file(file_id) -> str | None:
@@ -163,8 +201,9 @@ async def discard_unconfirmed_file(file_id) -> str | None:
         )
 
 
-async def delete_part_file(file_id) -> str | None:
-    """Delete a file and return its storage key, or None if it's gone.
+async def delete_part_file(file_id, actor_id: str):
+    """Delete a file. Returns its storage key and the `_drawing_notice` to send (or
+    None), which there is when an older one becomes main. None if it's gone.
 
     :raises PartArchivedError: If the part is archived.
     """
@@ -175,9 +214,13 @@ async def delete_part_file(file_id) -> str | None:
                 return None
             part, file = locked
             _require_live(part)
+            was_main = await conn.fetchval(_MAIN_FILE, file["part_id"], file["kind"]) == file_id
             key = await conn.fetchval("DELETE FROM part_files WHERE id = $1 RETURNING storage_key", file_id)
             await _touch_part(conn, file["part_id"])
-            return key
+            notice = None
+            if was_main and await conn.fetchval(_MAIN_FILE, file["part_id"], file["kind"]) is not None:
+                notice = await _drawing_notice(conn, part, file["kind"], actor_id)
+            return key, notice
 
 
 __all__ = [

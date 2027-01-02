@@ -139,6 +139,14 @@ _PART_PEOPLE_DDL = """
     CREATE INDEX IF NOT EXISTS part_notes_part_id_idx ON part_notes (part_id, created_at);
 """
 
+# Shared by init_db and migration 26 (idempotent). A problem is a question on a
+# part with a flag, open until someone marks it fixed.
+_PART_PROBLEMS_DDL = """
+    ALTER TABLE part_notes ADD COLUMN IF NOT EXISTS is_problem BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE part_notes ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+    ALTER TABLE part_notes ADD COLUMN IF NOT EXISTS resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL;
+"""
+
 # Run once by migration 24: tasks linked before the column existed show their parts.
 _USES_PARTS_BACKFILL = """
     UPDATE tasks SET uses_parts = true
@@ -651,6 +659,7 @@ async def init_db():
                 await conn.execute(_PART_FILES_DDL)
                 await conn.execute(_PART_PEOPLE_DDL)
                 await conn.execute(_INVENTORY_DDL)
+                await conn.execute(_PART_PROBLEMS_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1227,6 +1236,10 @@ async def _migration_0025_inventory(conn) -> None:
     await conn.execute(_INVENTORY_DDL)
 
 
+async def _migration_0026_part_problems(conn) -> None:
+    await conn.execute(_PART_PROBLEMS_DDL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1256,6 +1269,7 @@ _MIGRATIONS = [
     (23, _migration_0023_part_people),
     (24, _migration_0024_task_uses_parts),
     (25, _migration_0025_inventory),
+    (26, _migration_0026_part_problems),
 ]
 
 

@@ -96,9 +96,17 @@ class PartHandoff(BaseModel):
 
 
 class NoteCreate(BaseModel):
-    """Body for `POST /parts/{id}/notes`. `body` is stripped before storing."""
+    """Body for `POST /parts/{id}/notes`. `body` is stripped before storing.
+    `problem` flags it as something wrong with the part."""
 
     body: str
+    problem: bool = False
+
+
+class ProblemResolve(BaseModel):
+    """Body for `POST /parts/{id}/notes/{note_id}/resolve`."""
+
+    resolved: bool
 
 
 class PartProgress(BaseModel):
@@ -203,7 +211,9 @@ def row_to_part(r, viewer: dict) -> dict:
         ],
         "note_count": d.get("note_count") or 0,
         "last_note_id": str(d["last_note_id"]) if d.get("last_note_id") else None,
+        "problem_count": d.get("problem_count") or 0,
         "task_count": d.get("task_count") or 0,
+        "due_date": d["due_date"].isoformat() if d.get("due_date") else None,
         "drawing": {
             "id": str(drawing_id),
             "filename": d["drawing_filename"],
@@ -467,6 +477,9 @@ def _note_to_json(r, viewer: dict) -> dict:
         "author_picture": picture_for(viewer, r["author_id"], r["author_picture"]),
         "body": r["body"],
         "created_at": r["created_at"].isoformat(),
+        "is_problem": bool(r.get("is_problem")),
+        "resolved_at": r["resolved_at"].isoformat() if r.get("resolved_at") else None,
+        "resolved_by_name": r.get("resolved_by_name"),
     }
 
 
@@ -489,13 +502,32 @@ async def create_note(part_id: uuid.UUID, body: NoteCreate, user: dict = Depends
     if len(text) > _MAX_NOTE_LENGTH:
         raise _bad_request("Note is too long")
     try:
-        result = await db.create_part_note(part_id, user["sub"], text)
+        result = await db.create_part_note(part_id, user["sub"], text, body.problem)
     except db.PartArchivedError as e:
         raise _conflict(e)
     if result is None:
         raise _not_found()
     note, part, recipients = result
-    push_notify.notify_part_note(part, recipients, user, text)
+    if body.problem:
+        push_notify.notify_part_problem(part, recipients, text)
+    else:
+        push_notify.notify_part_note(part, recipients, user, text)
+    return _note_to_json(note, user)
+
+
+@router.post("/{part_id}/notes/{note_id}/resolve")
+async def resolve_problem(
+        part_id: uuid.UUID, note_id: uuid.UUID, body: ProblemResolve, user: dict = Depends(require_part_work),
+):
+    """Mark a problem fixed or open again. It changes nothing else about the part."""
+    try:
+        result = await db.resolve_part_problem(part_id, note_id, user["sub"], body.resolved)
+    except db.PartArchivedError as e:
+        raise _conflict(e)
+    if result is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem not found")
+    note, part, reporter = result
+    push_notify.notify_part_fixed(part, reporter, note["body"])
     return _note_to_json(note, user)
 
 
@@ -545,6 +577,12 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
         raise _conflict(e)
     if row is None:
         raise _not_found()
+    # Only out of design: going back from making is a correction, not news.
+    maker_id = row.get("maker_id")
+    if body.expected_stage == "design" and body.stage == "ready" and maker_id:
+        maker = await db.get_user(maker_id)
+        if maker is not None and may_be_on_part(maker):
+            push_notify.notify_part_ready(row, maker_id, user)
     return row_to_part(row, user)
 
 

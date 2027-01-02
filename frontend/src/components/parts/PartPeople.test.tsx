@@ -503,7 +503,7 @@ describe("the list", () => {
         const text = (id: string) => document.querySelector(`li[data-part-id="${id}"]`)!.textContent
         expect(text("p1")).toContain("Made by Leo Park")
         expect(text("p2")).not.toContain("Made by")
-        expect(document.querySelector("[role=radio][aria-checked=true]")?.textContent).toBe("All parts 2")
+        expect(document.querySelector("[role=radio][aria-checked=true]")?.textContent).toBe("All 2")
         await act(async () => [...document.querySelectorAll<HTMLElement>("[role=radio]")][0].click())
         expect(rows().map(r => r.getAttribute("data-part-id"))).toEqual(["p2"])
         // Clearing a search that found nothing leaves Mine on, as on the Tasks page.

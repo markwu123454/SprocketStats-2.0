@@ -1,7 +1,7 @@
 import { useAuth, useOnboardedUser } from "@/contexts/authContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import { getPerm } from "@/lib/permissions"
-import { LogOut, Mail, ShieldCheck, Palette, Navigation, Bell, ListChecks, CalendarClock, Milestone, Megaphone, UserX, Pencil, ImagePlus, ImageOff, PackageMinus } from "lucide-react"
+import { LogOut, Mail, ShieldCheck, Palette, Navigation, Bell, ListChecks, CalendarClock, Milestone, Megaphone, UserX, Pencil, ImagePlus, ImageOff, PackageMinus, Cog } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTheme } from "@/contexts/themeContext"
 import Avatar from "@/components/Avatar.tsx"
@@ -28,6 +28,7 @@ const PUSH_CATEGORY_ROWS: { key: PushCategory; label: string; description?: stri
     { key: "event_reminder",   label: "Competition events", description: "The evening before and morning of each event",      icon: Milestone },
     { key: "meeting_absence",  label: "Absence reports",    description: "When someone you oversee reports they'll miss a meeting", icon: UserX },
     { key: "low_stock",        label: "Running low",        description: "When something in the inventory needs ordering",    icon: PackageMinus },
+    { key: "part_update",      label: "Parts",              description: "Drawings, problems, questions and handoffs",        icon: Cog },
 ]
 
 function getNavTextPref(): boolean {

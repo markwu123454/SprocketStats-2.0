@@ -155,8 +155,8 @@ describe("the list", () => {
         await click("Inventory, 1 to order")
         expect(search).toBe("?view=inventory")
         expect(listed()).toEqual(["Needs ordering", "Belt", "On the way", "Motor", "In stock", "608 bearing"])
-        await click("All parts 0")
-        expect(search).toBe("")
+        await click("All 0")
+        expect(search).toBe("?view=all")
         expect(document.querySelector("input[aria-label='Search parts']")).toBeTruthy()
     })
 
@@ -322,7 +322,7 @@ describe("counting", () => {
         const alert = () => document.querySelector("[role=alert]")?.textContent ?? ""
         expect(alert()).toContain("Belt: Only 0 left")
         await click("Close item details")
-        await click("All parts")
+        await click("All")
         expect(alert()).toContain("Belt: Only 0 left")
         await click("Inventory, 1 to order")
         await click("Take one Belt")
@@ -353,7 +353,7 @@ describe("counting", () => {
     it("still sends after the view is left", async () => {
         await renderPage()
         await click("Take one 608 bearing")
-        await click("All parts")
+        await click("All")
         await wait()
         expect(mocks.countItem).toHaveBeenCalledWith("i1", { delta: -1 })
     })

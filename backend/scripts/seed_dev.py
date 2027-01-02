@@ -177,6 +177,22 @@ PART_NOTES = {
     ],
 }
 
+# Part name -> (who reported it, what's wrong, who marked it fixed or None).
+PART_PROBLEMS = {
+    "Wheel axle": ("manufacturing-2", "The drawing gives two different lengths for the shoulder.", None),
+    "Bearing block": ("manufacturing-7", "The bore comes out 0.2 mm tight on the mill.", None),
+    "Gearbox plate": ("manufacturing-1", "Two holes overlap the pocket.", "cad-lead"),
+}
+# Task title -> days from today it is due, so the parts on it have a date to work to.
+PART_TASK_DUE = {
+    "Cut the drivetrain side plates": -3,
+    "Turn new axle spacers": 2,
+    "Model the intake rollers": 11,
+    "Revise elevator carriage": 5,
+    "Tap the elevator tube ends": 8,
+    "Export drawings for the gearbox plates": 18,
+}
+
 # (name, quantity, location, low_at, link, note, spare_of, on_order, added_by). The
 # quantity is what is there now; a few get some history below.
 INVENTORY = [
@@ -482,6 +498,16 @@ async def insert_parts(conn) -> int:
             await conn.execute(
                 "INSERT INTO part_notes (part_id, author_id, body, created_at) VALUES ($1, $2, $3, $4)",
                 ids[name], PREFIX + author, body, now - timedelta(hours=2 * (len(notes) - position)))
+    for name, (author, body, fixer) in PART_PROBLEMS.items():
+        await conn.execute(
+            "INSERT INTO part_notes (part_id, author_id, body, is_problem, resolved_at, resolved_by, created_at) "
+            "VALUES ($1, $2, $3, true, $4, $5, $6)",
+            ids[name], PREFIX + author, body, now - timedelta(minutes=10) if fixer else None,
+            fixer and PREFIX + fixer, now - timedelta(minutes=30))
+    for title, days in PART_TASK_DUE.items():
+        await conn.execute(
+            "UPDATE tasks SET due_date = $2 WHERE title = $1 AND created_by LIKE $3",
+            title, now.date() + timedelta(days=days), PREFIX + "%")
     return len(ids)
 
 

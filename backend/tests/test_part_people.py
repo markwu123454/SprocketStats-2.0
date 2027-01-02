@@ -36,7 +36,9 @@ _NOTE_TABLES = """
     CREATE TABLE users (id TEXT, display_name TEXT, role TEXT, approved_by TEXT, onboarding_complete BOOLEAN,
                         banned_at TEXT, picture TEXT, hide_picture BOOLEAN);
     CREATE TABLE parts (id TEXT, designer_id TEXT, maker_id TEXT);
-    CREATE TABLE part_notes (id TEXT, part_id TEXT, author_id TEXT, body TEXT, created_at TEXT);
+    CREATE TABLE part_notes (id TEXT, part_id TEXT, author_id TEXT, body TEXT, created_at TEXT,
+                             is_problem BOOLEAN, resolved_at TEXT, resolved_by TEXT);
+    CREATE TABLE part_contributors (part_id TEXT, user_id TEXT);
 """
 
 
@@ -59,14 +61,18 @@ class Connection:
         for p in store.parts.values():
             conn.raw.execute("INSERT INTO parts VALUES (?, ?, ?)", (p["id"], p.get("designer_id"), p.get("maker_id")))
         for n in store.part_notes:
-            conn.raw.execute("INSERT INTO part_notes VALUES (?, ?, ?, ?, ?)", (
+            resolved = n.get("resolved_at")
+            conn.raw.execute("INSERT INTO part_notes VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
                 n["id"], n["part_id"], n["author_id"], n["body"], n["created_at"].isoformat(),
+                n.get("is_problem", False), resolved and resolved.isoformat(), n.get("resolved_by"),
             ))
+        for part_id, helpers in store.contributors_of.items():
+            conn.raw.executemany("INSERT INTO part_contributors VALUES (?, ?)", [(part_id, u) for u in helpers])
         return conn
 
-    async def fetchrow(self, query, key):
+    async def fetchrow(self, query, key, *more):
         if "FROM part_notes n" in query:
-            rows = await self._sqlite().fetch(query, str(key))
+            rows = await self._sqlite().fetch(query, str(key), *[str(a) for a in more])
             return self._dated(rows[0]) if rows else None
         if "FROM part_files" in query:
             f = self.store.files.get(str(key))
@@ -82,7 +88,10 @@ class Connection:
 
     @staticmethod
     def _dated(row):
-        return {**row, "created_at": datetime.fromisoformat(row["created_at"])}
+        dated = {**row, "created_at": datetime.fromisoformat(row["created_at"])}
+        if dated.get("resolved_at"):
+            dated["resolved_at"] = datetime.fromisoformat(dated["resolved_at"])
+        return dated
 
     async def fetchval(self, query, *args):
         await asyncio.sleep(0)
@@ -90,17 +99,23 @@ class Connection:
         store = self.store
         if query.startswith("SELECT banned_at IS NOT NULL"):
             return store.banned(args[0])
+        if query.startswith("SELECT id FROM part_files"):
+            mains = [(f["main_at"], i) for i, f in store.files.items()
+                     if (f["part_id"], f["kind"]) == (args[0], args[1]) and f["confirmed_at"]]
+            return max(mains)[1] if mains else None
+        if query.startswith("DELETE FROM part_files"):
+            return store.files.pop(str(args[0]))["storage_key"]
         if query.startswith("SELECT part_id FROM part_files"):
             return store.files[str(args[0])]["part_id"]
         if query.startswith("INSERT INTO part_notes"):
-            return store.add_note(str(args[0]), args[1], args[2])
+            return store.add_note(str(args[0]), args[1], args[2], is_problem=args[3])
         assert query.startswith("INSERT INTO parts"), query
         columns = query[query.index("(") + 1:query.index(")")].split(", ")
         return store.add_part(**dict(zip(columns, args)))
 
     async def fetch(self, query, *args):
         await asyncio.sleep(0)
-        if "FROM part_contributors" in query:
+        if "FROM part_contributors c" in query:
             return [{"user_id": u, **self.store.users[u]} for u in self.store.helpers(args[0])]
         rows = await self._sqlite().fetch(query, *[a if a is None else str(a) for a in args])
         return [self._dated(r) for r in rows] if "FROM part_notes n" in query else rows
@@ -116,7 +131,12 @@ class Connection:
         elif query.startswith("UPDATE parts SET updated_at"):
             store.parts[part_id]["updated_at"] = datetime.now(timezone.utc)
         elif query.startswith("UPDATE part_files SET confirmed_at"):
-            store.files[part_id]["confirmed_at"] = NOW
+            store.files[part_id]["confirmed_at"] = store.files[part_id]["main_at"] = store.tick()
+        elif query.startswith("UPDATE part_files SET main_at"):
+            store.files[part_id]["main_at"] = store.tick()
+        elif query.startswith("UPDATE part_notes SET resolved_at"):
+            note = next(n for n in store.part_notes if n["id"] == part_id)
+            note["resolved_at"], note["resolved_by"] = (NOW if args[1] else None), args[2]
         elif query.startswith("DELETE FROM part_contributors"):
             if args[1] in store.helpers(part_id):
                 store.helpers(part_id).remove(args[1])
@@ -160,6 +180,7 @@ class PeopleStore(PartsStore):
         self.handoffs: list[dict] = []
         self.part_notes: list[dict] = []
         self.files: dict[str, dict] = {}
+        self.ticks = 0
         self.lock = asyncio.Lock()
         for user in (CAPTAIN, LEAD, CAD, SHOP, PROGRAMMER, ALUMNI):
             self.add_user(user["sub"], user["role"].replace("_", " ").title(), role=user["role"],
@@ -168,11 +189,15 @@ class PeopleStore(PartsStore):
     def add_part(self, **overrides):
         return super().add_part(**{"designer_id": None, "maker_id": None, **overrides})
 
-    def add_note(self, part_id, author_id, body="Why 3mm?") -> str:
+    def tick(self):
+        self.ticks += 1
+        return NOW + timedelta(microseconds=self.ticks)
+
+    def add_note(self, part_id, author_id, body="Why 3mm?", is_problem=False) -> str:
         note_id = str(uuid.uuid4())
         self.part_notes.append({
             "id": note_id, "part_id": part_id, "author_id": author_id, "body": body,
-            "created_at": NOW + timedelta(seconds=len(self.part_notes)),
+            "created_at": NOW + timedelta(seconds=len(self.part_notes)), "is_problem": is_problem,
         })
         return note_id
 
@@ -180,6 +205,7 @@ class PeopleStore(PartsStore):
         file_id = str(uuid.uuid4())
         self.files[file_id] = {
             "part_id": part_id, "kind": kind, "uploaded_by": uploaded_by, "confirmed_at": None,
+            "storage_key": f"key-{file_id}",
         }
         return file_id
 
@@ -221,6 +247,7 @@ class PeopleStore(PartsStore):
         row["contributors"] = [self._person(u) for u in self.helpers(p["id"]) if not self.banned(u)]
         notes = [n for n in self.part_notes if n["part_id"] == p["id"] and not self.banned(n["author_id"])]
         row["note_count"] = len(notes)
+        row["problem_count"] = sum(1 for n in notes if n.get("is_problem") and not n.get("resolved_at"))
         row["last_note_id"] = notes[-1]["id"] if notes else None
         return row
 
@@ -656,8 +683,8 @@ def test_handoff_pushes_link_to_the_part(app, store):
     link = (f"/parts?part={part}", f"part-{part}")
     _hand(app, LEAD, part, OTHER, ME)
     assert store.pushes == [
-        ([OTHER], "task_assigned", "New part", "Cad Lead handed you the making of “Plate”", *link),
-        ([ME], "task_assigned", "Part handed on", "Cad Member has the making of “Plate” now", *link),
+        ([OTHER], "part_update", "New part", "Cad Lead handed you the making of “Plate”", *link),
+        ([ME], "part_update", "Part handed on", "Cad Member has the making of “Plate” now", *link),
     ]
 
 
@@ -690,22 +717,23 @@ async def test_the_first_drawing_names_a_missing_designer(store, monkeypatch, be
     if before:
         store.add_user("banned", "Gone", role="cad_member", banned_at=NOW)
     part = store.add_part(designer_id=before, maker_id=ME)
-    await db.confirm_part_file(store.add_upload(part, OTHER, kind="step"))
+    await db.confirm_part_file(store.add_upload(part, OTHER, kind="step"), OTHER)
     assert store.holder(part, "designer") == before and not store.handoffs
     drawing = store.add_upload(part, OTHER)
-    await db.confirm_part_file(drawing)
+    await db.confirm_part_file(drawing, OTHER)
     assert store.holder(part, "designer") == OTHER and store.holder(part) == ME
     assert store.history("designer") == [(before, OTHER, OTHER)]
     # Confirming again, or a later drawing by someone else, changes nothing.
-    await db.confirm_part_file(drawing)
-    await db.confirm_part_file(store.add_upload(part, BOSS))
+    await db.confirm_part_file(drawing, OTHER)
+    await db.confirm_part_file(store.add_upload(part, BOSS), BOSS)
     assert store.holder(part, "designer") == OTHER and len(store.handoffs) == 1 and not store.pushes
 
 
 async def test_two_first_drawings_at_once_name_one_designer(store):
     part = store.add_part()
     await asyncio.gather(
-        db.confirm_part_file(store.add_upload(part, OTHER)), db.confirm_part_file(store.add_upload(part, ME)),
+        db.confirm_part_file(store.add_upload(part, OTHER), OTHER),
+        db.confirm_part_file(store.add_upload(part, ME), ME),
     )
     assert store.history("designer") == [(None, OTHER, OTHER)]
 
@@ -784,12 +812,13 @@ def test_the_maker_asks_and_the_designer_answers(app, store, stage):
     assert resp.status_code == 200
     assert set(resp.json()) == {
         "id", "part_id", "author_id", "author_name", "author_picture", "body", "created_at",
+        "is_problem", "resolved_at", "resolved_by_name",
     }
     assert (resp.json()["body"], resp.json()["author_name"]) == ("Why 3mm?", "Manufacturing Member")
-    assert store.pushes == [([OTHER], "task_assigned", "Manufacturing Member on Plate", "Why 3mm?", *link)]
+    assert store.pushes == [([OTHER], "part_update", "Manufacturing Member on Plate", "Why 3mm?", *link)]
     store.pushes.clear()
     _say(app, CAD, part, "Stiffness")
-    assert store.pushes == [([ME], "task_assigned", "Cad Member on Plate", "Stiffness", *link)]
+    assert store.pushes == [([ME], "part_update", "Cad Member on Plate", "Stiffness", *link)]
     assert [n["body"] for n in _as(app, ALUMNI).get(f"/parts/{part}/notes").json()] == ["Why 3mm?", "Stiffness"]
     assert _as(app, CAD).get(f"/parts/{part}").json()["note_count"] == 2
     newest = _as(app, ALUMNI).get(f"/parts/{part}/notes").json()[-1]["id"]
@@ -812,7 +841,8 @@ def test_who_hears_of_a_note(app, store):
     store.add_note(store.add_part(), CAPTAIN["sub"])
     assert _say(app, LEAD, part).status_code == 200
     (push,) = store.pushes
-    assert sorted(push[0]) == sorted([OTHER, ME, PROGRAMMER["sub"], former])
+    # Alumni have no switch for part pushes, so the former member hears nothing either.
+    assert sorted(push[0]) == sorted([OTHER, ME, PROGRAMMER["sub"]])
 
 
 def test_nobody_to_tell_is_no_push(app, store):

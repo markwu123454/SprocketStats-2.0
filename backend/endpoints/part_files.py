@@ -14,7 +14,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 import db
-from core import storage
+from core import push_notify, storage
 from .parts import check_text, part_detail, require_part_edit, require_part_view
 
 logger = logging.getLogger(__name__)
@@ -121,6 +121,16 @@ def _header_matches(kind: str, data: bytes) -> bool:
     return lines[at:at + 2] == [b"0", b"SECTION"]
 
 
+async def _new_main(result, user: dict) -> dict:
+    """Answer a change of main file, warning the shop if it should."""
+    if result is None:
+        raise _missing("File")
+    part_id, notice = result
+    if notice:
+        push_notify.notify_part_drawing(*notice)
+    return await part_detail(part_id, user)
+
+
 @router.get("/config")
 async def config(user: dict = Depends(require_part_view)):
     """Whether this server takes uploads, and how big they may be."""
@@ -202,24 +212,20 @@ async def confirm_upload(file_id: uuid.UUID, user: dict = Depends(require_part_e
         raise await _reject_upload(file, f"That doesn't look like a {file['kind'].upper()} file")
 
     try:
-        part_id = await db.confirm_part_file(file_id)
+        result = await db.confirm_part_file(file_id, user["sub"])
     except db.PartArchivedError as e:
         raise _conflict(e)
-    if part_id is None:
-        raise _missing("File")
-    return await part_detail(part_id, user)
+    return await _new_main(result, user)
 
 
 @router.post("/files/{file_id}/main")
 async def make_main(file_id: uuid.UUID, user: dict = Depends(require_part_edit)):
     """Make an older file the main one of its kind. Returns the part."""
     try:
-        part_id = await db.make_main_part_file(file_id)
+        result = await db.make_main_part_file(file_id, user["sub"])
     except db.PartArchivedError as e:
         raise _conflict(e)
-    if part_id is None:
-        raise _missing("File")
-    return await part_detail(part_id, user)
+    return await _new_main(result, user)
 
 
 @router.get("/files/{file_id}/download")
@@ -238,10 +244,13 @@ async def delete_file(file_id: uuid.UUID, user: dict = Depends(require_part_edit
     """Remove a file from a part."""
     _require_storage()
     try:
-        key = await db.delete_part_file(file_id)
+        result = await db.delete_part_file(file_id, user["sub"])
     except db.PartArchivedError as e:
         raise _conflict(e)
-    if key is None:
+    if result is None:
         raise _missing("File")
+    key, notice = result
+    if notice:
+        push_notify.notify_part_drawing(*notice)
     await _discard([key])
     return Response(status_code=status.HTTP_204_NO_CONTENT)

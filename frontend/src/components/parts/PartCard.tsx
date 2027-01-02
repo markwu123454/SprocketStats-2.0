@@ -1,11 +1,25 @@
 import type { ReactNode } from "react"
 import OpenDrawing from "@/components/parts/OpenDrawing"
 import TaskAvatar from "@/components/tasks/TaskAvatar"
-import { STAGE_LABEL, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
+import { STAGE_LABEL, isPartDone, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
+import { DANGER_RED, formatDue, startOfTodayMs } from "@/lib/taskFormat"
 import { focusRing, typeBadge } from "@/lib/uiClasses"
 
 export function StageBadge({ stage }: { stage: PartStage }) {
     return <span className={`rounded-full border theme-border theme-bg px-2 py-0.5 whitespace-nowrap theme-text ${typeBadge}`}>{STAGE_LABEL[stage]}</span>
+}
+
+/** Said on a row while something reported on the part isn't fixed. */
+export function ProblemFlag({ part }: { part: Part }) {
+    if (!part.problem_count) return null
+    return <span className="text-xs font-semibold whitespace-nowrap" style={{ color: DANGER_RED }}>Problem</span>
+}
+
+/** "Due Jan 13", in the danger colour once that day has passed and the part still isn't made. */
+function PartDue({ part }: { part: Part }) {
+    if (!part.due_date) return null
+    const late = !isPartDone(part) && new Date(`${part.due_date}T00:00`).getTime() < startOfTodayMs()
+    return <span className="text-xs theme-subtext-color" style={late ? { color: DANGER_RED } : undefined}>{formatDue(part.due_date)}</span>
 }
 
 /** Who's making a row's part, once someone is, and how many are made. */
@@ -26,7 +40,7 @@ export function MakerAndCount({ part }: { part: Part }) {
 }
 
 /** One part as a row of the list; the whole row opens its details. */
-export default function PartCard({ part, selected, onOpen, step, steps = false }: {
+export default function PartCard({ part, selected, onOpen, step, steps = false, dated = false }: {
     part: Part
     /** Its details are open. */
     selected: boolean
@@ -35,6 +49,8 @@ export default function PartCard({ part, selected, onOpen, step, steps = false }
     step?: ReactNode
     /** This person may take steps, so every row keeps room for one and none changes height. */
     steps?: boolean
+    /** Say when it's due. */
+    dated?: boolean
 }) {
     const line = partLine(part)
     return (
@@ -47,6 +63,13 @@ export default function PartCard({ part, selected, onOpen, step, steps = false }
                     <span className="flex-1 min-w-0 flex flex-col gap-0.5">
                         <span className="text-sm font-semibold leading-snug line-clamp-2 break-words theme-h1-color">{part.name}</span>
                         {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
+                        {/* Here, not beside the stage: on a phone the next step's button needs that room. */}
+                        {(!!part.problem_count || (dated && part.due_date)) && (
+                            <span className="flex flex-wrap items-center gap-x-2">
+                                <ProblemFlag part={part} />
+                                {dated && <PartDue part={part} />}
+                            </span>
+                        )}
                     </span>
                     <span className={`flex shrink-0 sm:flex-col sm:items-end sm:justify-center gap-x-3 ${steps ? "flex-col items-start justify-center gap-y-1 min-h-[3.125rem]" : "flex-wrap items-center gap-y-1"}`}>
                         <StageBadge stage={part.stage} />

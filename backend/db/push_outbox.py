@@ -15,7 +15,7 @@ claimed by a process that then died is picked up again once the lease runs out.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import asyncpg
@@ -72,6 +72,33 @@ async def enqueue_push(push: OutboxPush) -> int:
             return await enqueue_push_conn(conn, push)
         except Exception as e:
             logger.error("enqueue_push(%s) failed: %s", push.category, e)
+            raise
+
+
+async def enqueue_push_once(prefix: str, window_seconds: float, push: OutboxPush) -> int:
+    """``enqueue_push``, leaving out anyone already sent one under ``prefix`` in the
+    last ``window_seconds``. Returns rows queued.
+
+    One statement takes each recipient's key, and a second caller waits on its row
+    until this transaction ends, so two at once can't both send.
+    """
+    async with db_connection(DB_NAME) as conn:
+        try:
+            async with conn.transaction():
+                claimed = await conn.fetch(
+                    """
+                    INSERT INTO push_reminders_sent (key, created_at)
+                    SELECT $1::text || ':' || u, clock_timestamp() FROM unnest($2::text[]) AS u
+                    ON CONFLICT (key) DO UPDATE SET created_at = excluded.created_at
+                    WHERE push_reminders_sent.created_at <= excluded.created_at - make_interval(secs => $3)
+                    RETURNING substr(key, length($1::text) + 2) AS user_id
+                    """,
+                    # Sorted, so two callers take the rows in the same order.
+                    prefix, sorted(push.user_ids or []), float(window_seconds),
+                )
+                return await enqueue_push_conn(conn, replace(push, user_ids=[r["user_id"] for r in claimed]))
+        except Exception as e:
+            logger.error("enqueue_push_once(%s) failed: %s", push.category, e)
             raise
 
 
@@ -168,6 +195,7 @@ __all__ = [
     "OutboxPush",
     "enqueue_push_conn",
     "enqueue_push",
+    "enqueue_push_once",
     "claim_reminder_and_enqueue",
     "claim_due_pushes",
     "settle_pushes",

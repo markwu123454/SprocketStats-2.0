@@ -3,7 +3,7 @@ import { Plus, Unlink } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
 import OpenDrawing from "@/components/parts/OpenDrawing"
-import { MakerAndCount, StageBadge } from "@/components/parts/PartCard"
+import { MakerAndCount, ProblemFlag, StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartSearch from "@/components/parts/PartSearch"
 import StepButton from "@/components/parts/StepButton"
@@ -233,6 +233,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                     {/* The count beside the badge, under it where the step leaves no room. */}
                                     <span className={`flex flex-wrap items-center gap-x-2 ${steps.any ? `content-center gap-y-1 min-h-[3.125rem] ${canLink ? "pr-24" : "pr-32"}` : "gap-y-1"}`}>
                                         <StageBadge stage={p.stage} />
+                                        <ProblemFlag part={p} />
                                         <MakerAndCount part={p} />
                                     </span>
                                 </button>

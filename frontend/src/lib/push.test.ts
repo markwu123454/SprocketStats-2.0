@@ -208,4 +208,11 @@ describe("which switches a member gets", () => {
         const shown = (role: string) => pushCategoryShown("low_stock", { role, permissions: { level: "lead" } })
         expect(["manufacturing_lead", "operations_lead", "captain", "member"].map(shown)).toEqual([true, true, false, false])
     })
+
+    it("offers Parts to those who can see parts and work on them", async () => {
+        const { pushCategoryShown } = await import("@/lib/push")
+        const shown = (view: boolean, participate: boolean) => pushCategoryShown("part_update",
+            { role: "member", permissions: { parts: { view }, tasks: { participate } } })
+        expect([shown(true, true), shown(true, false), shown(false, true)]).toEqual([true, false, false])
+    })
 })
