@@ -82,7 +82,10 @@ export default function TaskCard({ task, board, currentUserId, selected, highlig
                     </button>
                 )}
 
-                <span className="pointer-events-none ml-auto flex items-center gap-2 text-xs whitespace-nowrap">
+                <span className="pointer-events-none ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs whitespace-nowrap">
+                    {task.part_count > 0 && (
+                        <span className="theme-subtext-color">{task.parts_made_count} of {task.part_count} {task.part_count === 1 ? "part" : "parts"}</span>
+                    )}
                     {task.note_count > 0 && (
                         <span className="flex items-center gap-1" style={{ color: unread > 0 ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)" }}>
                             <MessageSquare size={14} aria-hidden="true" />

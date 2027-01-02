@@ -13,7 +13,7 @@ import { focusRing, menuRowClass, navActiveTint } from "@/lib/uiClasses"
 import NotificationGate from "@/components/NotificationGate.tsx"
 import PageErrorBoundary from "@/components/ErrorBoundary"
 import { can } from "@/lib/permissions"
-import { CORE_TABS, isOffBarPage } from "@/lib/navTabs"
+import { CORE_TABS, isOffBarPage, mobileBarTabs } from "@/lib/navTabs"
 import { visibleSections, type ControlSection } from "@/lib/controlSections"
 import { useAppReady } from "@/contexts/appReadyContext"
 import { PageHeaderContext, type PageHeader } from "@/contexts/pageHeaderContext"
@@ -107,11 +107,11 @@ export default function AppShell() {
     // Dashboard's list on phones filter the same list through the same predicate so they never drift.
     const controlSections = visibleSections(user.permissions)
 
-    // Mobile bottom bar: the `mobile` core tabs. The Dashboard lists everything else
+    // Mobile bottom bar: at most five tabs, which depend on the subteam. The Dashboard lists everything else
     // (scouting, the Control Panel pages) on phones, and the avatar opens Settings.
-    const barTabs = coreTabs.filter(t => t.mobile)
+    const barTabs = mobileBarTabs(user.permissions)
     // A page with no tab in the bar counts as under the Dashboard on phones: its tab shows as current.
-    const offBarPage = isOffBarPage(location.pathname)
+    const offBarPage = isOffBarPage(location.pathname, user.permissions)
     const barPaths = barTabs.map(t => t.to)
     // Phones: every page but the Dashboard has a back arrow in place of the logo, to its
     // parent if it names one, otherwise to the Dashboard, which lists every page.

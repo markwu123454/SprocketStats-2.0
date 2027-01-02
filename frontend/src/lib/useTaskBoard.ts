@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { useBootstrapped } from "@/contexts/bootstrapContext"
+import { isPartDone, type Part } from "@/lib/partsApi"
 import { can, getPerm } from "@/lib/permissions"
 import { isTaskBucket, type TaskBucket } from "@/lib/taskBuckets"
 import {
@@ -77,6 +78,8 @@ export interface TaskBoard {
     handleDelete: (task: Task) => Promise<void>
     applyTask: (task: Task) => void
     bumpNoteCount: (taskId: string, delta: number) => void
+    /** Recounts a task from all of its linked parts, as the server just gave them. */
+    applyPartCounts: (taskId: string, parts: Pick<Part, "stage">[]) => void
 
     /** Schedules the 900ms read-stamp when `task` has unread notes. Call when a
      *  row's notes become visible. Cancels any pending stamp first. */
@@ -198,15 +201,16 @@ export function useTaskBoard(): TaskBoard {
     // immediate refresh on tab-visible / claim-collision paths). A ref, not
     // state, since it's a pure in-flight flag with no rendering implication.
     const pollInFlight = useRef(false)
+    const pollAgain = useRef(false)
 
-    // Timestamp of the most recently *applied* mutation result (claim,
-    // status change, reassignment, delete, ...) -- bumped by `applyTask`/
-    // `removeTask` below, so every mutation path gets it for free. A poll
-    // response fetched *before* this moment is stale relative to what's
-    // already on screen: without checking it, a slow poll landing just
+    // Counts the *applied* mutation results (claim, status change,
+    // reassignment, delete, ...) -- bumped by `applyTask`/`removeTask` below,
+    // so every mutation path gets it for free. A count, not a time: a mutation
+    // and a fetch can share a millisecond. A poll response asked for before the
+    // latest one is stale relative to what's already on screen: without checking it, a slow poll landing just
     // after a mutation would overwrite the board with pre-mutation data,
     // silently reverting the user's own action for up to a full interval.
-    const lastMutationAt = useRef(0)
+    const mutations = useRef(0)
 
     /** Background refresh: re-fetches tasks only (never people -- the
      *  roster changes far too rarely to poll) and never touches `loading`,
@@ -217,19 +221,21 @@ export function useTaskBoard(): TaskBoard {
      *  a working board with an error, or stomp on an error message the user
      *  hasn't read yet -- the next tick just tries again. */
     const refreshTasksSilently = useCallback(async () => {
-        if (pollInFlight.current) return
+        // One at a time; a request made meanwhile runs after, so it isn't lost.
+        if (pollInFlight.current) { pollAgain.current = true; return }
         pollInFlight.current = true
-        const startedAt = Date.now()
         try {
-            const t = await fetchTasks()
-            if (!mountedRef.current) return
-            // A mutation was applied after this fetch was issued, so its
-            // result is already the newer, authoritative state on screen --
-            // this response is stale and would revert it. `>=` so a
-            // same-millisecond tie favors the mutation, not the poll.
-            if (lastMutationAt.current >= startedAt) return
-            setTasks(t)
-            stampSeenForNewTasks(t)
+            do {
+                pollAgain.current = false
+                const asked = mutations.current
+                const t = await fetchTasks()
+                if (!mountedRef.current) return
+                // A mutation was applied after this fetch was issued, so this
+                // response would revert it: ask again.
+                if (asked !== mutations.current) { pollAgain.current = true; continue }
+                setTasks(t)
+                stampSeenForNewTasks(t)
+            } while (pollAgain.current)
         } catch {
             // Swallowed by design -- see doc comment above.
         } finally {
@@ -271,7 +277,7 @@ export function useTaskBoard(): TaskBoard {
     }, [refreshTasksSilently])
 
     const applyTask = useCallback((updated: Task) => {
-        lastMutationAt.current = Date.now()
+        mutations.current++
         setTasks(prev => {
             const idx = prev.findIndex(t => t.id === updated.id)
             if (idx === -1) return [...prev, updated]
@@ -282,7 +288,7 @@ export function useTaskBoard(): TaskBoard {
     }, [setTasks])
 
     const removeTask = useCallback((id: string) => {
-        lastMutationAt.current = Date.now()
+        mutations.current++
         setTasks(prev => prev.filter(t => t.id !== id))
     }, [setTasks])
 
@@ -292,7 +298,7 @@ export function useTaskBoard(): TaskBoard {
         // Stamped like `applyTask`/`removeTask`: this runs only after `addNote`
         // /`deleteNote` already succeeded server-side, so it's a real mutation
         // and an older in-flight poll must not revert the count behind it.
-        lastMutationAt.current = Date.now()
+        mutations.current++
         setTasks(prev => prev.map(t => t.id === taskId ? { ...t, note_count: t.note_count + delta } : t))
         // Keep our own "seen" baseline in step with an edit *we* just made
         // locally (posting or deleting a note in the open thread), so it
@@ -311,6 +317,13 @@ export function useTaskBoard(): TaskBoard {
             saveSeenMap(next)
             return next
         })
+    }, [setTasks])
+
+    // Counted here rather than re-fetched: a background refresh can be dropped.
+    const applyPartCounts = useCallback((taskId: string, parts: Pick<Part, "stage">[]) => {
+        mutations.current++
+        const made = parts.filter(isPartDone).length
+        setTasks(prev => prev.map(t => t.id === taskId ? { ...t, part_count: parts.length, parts_made_count: made } : t))
     }, [setTasks])
 
     // Offline the board is read-only: edit and status menus hide, and any other
@@ -425,7 +438,7 @@ export function useTaskBoard(): TaskBoard {
         tasks, people, loading, loadError, retryLoad: load, actionError, setActionError,
         canAssign, readOnly, mySubteam, canEditTask, canChangeStatus, offline,
         todayMs, unread,
-        runAction, handleClaim, handleDelete, applyTask, bumpNoteCount,
+        runAction, handleClaim, handleDelete, applyTask, bumpNoteCount, applyPartCounts,
         markNotesRead, cancelMarkNotesRead,
         refreshTasksSilently,
     }

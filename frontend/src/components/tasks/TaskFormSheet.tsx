@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
-import { AlertCircle } from "lucide-react"
+import { AlertCircle, Plus, X } from "lucide-react"
 import Dropdown from "@/components/ui/Dropdown"
 import Button from "@/components/ui/Button"
 import DatePicker from "@/components/ui/DatePicker"
@@ -8,6 +8,11 @@ import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
 import Toggle from "@/components/ui/Toggle"
 import AreaInput from "@/components/tasks/AreaInput"
+import PartPicker, { MAX_PARTS } from "@/components/parts/PartPicker"
+import { useOnboardedUser } from "@/contexts/authContext"
+import { partLine, type Part } from "@/lib/partsApi"
+import { can } from "@/lib/permissions"
+import { usePartBoard } from "@/lib/usePartBoard"
 import { useDiscardGuard, useIsDirty } from "@/lib/useDiscardGuard"
 import { BUCKET_OPTIONS } from "@/lib/taskBuckets"
 import {
@@ -48,6 +53,10 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
     // non-privileged member creating a task is almost always creating it for
     // themselves; leaving it in the unclaimed pool is the exception.
     const [claimSelf, setClaimSelf] = useState(true)
+    const user = useOnboardedUser()
+    const showParts = mode === "create" && can(user.permissions, "parts.view")
+    const [parts, setParts] = useState<Part[]>([])
+    const [picking, setPicking] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     // Checked on Save and on leaving an edited field, never per keystroke; gone as soon as there's a title.
     const [titleChecked, setTitleChecked] = useState(false)
@@ -55,7 +64,7 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
     const titleError = titleChecked && titleMissing
     const [saveError, setSaveError] = useState<string | null>(null)
     // Dirty = any field differs from what the sheet opened with (blank for a new task, the task for an edit).
-    const dirty = useIsDirty({ title, bucket, area, dueDate, priority, assigneeId, claimSelf })
+    const dirty = useIsDirty({ title, bucket, area, dueDate, priority, assigneeId, claimSelf, parts: parts.map(x => x.id) })
     const confirmDiscard = useDiscardGuard(dirty)
 
     async function handleSubmit(e: FormEvent) {
@@ -74,6 +83,7 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
                     title: title.trim(), bucket, area: area.trim() || undefined, priority, due_date: dueDate || null,
                 }
                 if (board.canAssign && assigneeId) input.assignee_id = assigneeId
+                if (parts.length) input.part_ids = parts.map(x => x.id)
                 const created = await createTask(input)
                 board.applyTask(created)
                 onClose()
@@ -99,84 +109,117 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
     }
 
     return (
-        <Sheet
-            title={mode === "create" ? "New task" : "Edit task"}
-            onClose={onClose}
-            dirty={dirty}
-            footer={
-                <>
-                    {saveError && <div className="border-t theme-border px-4 md:px-6 py-3"><Notice>{saveError}</Notice></div>}
-                    <FormFooter safeArea>
-                        <Button variant="text" size="footer" className="md:ml-auto" disabled={submitting} onClick={() => void confirmDiscard().then(ok => { if (ok) onClose() })}>Cancel</Button>
-                        <Button type="submit" form={formId} size="footer" className="flex-1 md:flex-none" disabled={submitting || (mode === "edit" && !dirty)}>
-                            {submitting ? "Saving…" : mode === "create" ? "Create task" : "Save changes"}
-                        </Button>
-                    </FormFooter>
-                </>
-            }
-        >
-            <form id={formId} noValidate onSubmit={e => void handleSubmit(e)} className="flex flex-col gap-4">
-                <Field label="Task" htmlFor={titleId}>
-                    <input id={titleId} ref={titleRef} value={title} onChange={e => setTitle(e.target.value)}
-                        onBlur={() => { if (title !== (task?.title ?? "")) setTitleChecked(true) }}
-                        placeholder="What needs doing?" autoFocus aria-invalid={titleError} aria-describedby={titleError ? titleErrorId : undefined}
-                        className={`${inputClass} w-full`} />
-                    {titleError && (
-                        <p id={titleErrorId} className={`${fieldErrorClass} flex items-center gap-1`}>
-                            <AlertCircle size={14} className="shrink-0" aria-hidden="true" />Say what needs doing.
-                        </p>
-                    )}
-                </Field>
-
-                <div className="flex gap-4">
-                    <div className="flex-1 min-w-0">
-                        <Field label="Subteam">
-                            <Dropdown value={bucket} onChange={setBucket} options={BUCKET_OPTIONS} triggerClassName={inputClass} label="Subteam" />
-                        </Field>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <Field label="Area (optional)" htmlFor={areaId}>
-                            <AreaInput id={areaId} value={area} onChange={setArea} suggestions={areaSuggestions(board.tasks, bucket)} placeholder="General" className={`${inputClass} w-full`} />
-                        </Field>
-                    </div>
-                </div>
-
-                <Field label="Due date (optional)">
-                    <DatePicker label="Due date" value={dueDate} onChange={setDueDate} clearable />
-                </Field>
-
-                <Field label="Priority">
-                    {/* "Perish if not done" gets its own full-width row above the
-                        three regular segments -- four labels don't fit across a phone. */}
-                    {priorityChoices(board.canAssign, task?.priority).includes("critical") && (
-                        <button type="button" aria-pressed={priority === "critical"} onClick={() => setPriority("critical")} className={`${prioritySegClass} w-full uppercase tracking-wider`} style={prioritySegStyle(priority === "critical", true)}>
-                            ☠ {PRIORITY_LABEL.critical}
-                        </button>
-                    )}
-                    <div className="flex gap-2">
-                        {priorityChoices(board.canAssign, task?.priority).filter(p => p !== "critical").map(p => (
-                            <button key={p} type="button" aria-pressed={p === priority} onClick={() => setPriority(p)} className={`${prioritySegClass} flex-1`} style={prioritySegStyle(p === priority)}>
-                                {PRIORITY_LABEL[p]}
-                            </button>
-                        ))}
-                    </div>
-                </Field>
-
-                {board.canAssign && (
-                    <Field label="Assign to">
-                        <Dropdown value={assigneeId} onChange={setAssigneeId} options={assigneeOptions(people)} triggerClassName={inputClass} searchable label="Assign to" />
+        <>
+            <Sheet
+                title={mode === "create" ? "New task" : "Edit task"}
+                onClose={onClose}
+                dirty={dirty}
+                footer={
+                    <>
+                        {saveError && <div className="border-t theme-border px-4 md:px-6 py-3"><Notice>{saveError}</Notice></div>}
+                        <FormFooter safeArea>
+                            <Button variant="text" size="footer" className="md:ml-auto" disabled={submitting} onClick={() => void confirmDiscard().then(ok => { if (ok) onClose() })}>Cancel</Button>
+                            <Button type="submit" form={formId} size="footer" className="flex-1 md:flex-none" disabled={submitting || (mode === "edit" && !dirty)}>
+                                {submitting ? "Saving…" : mode === "create" ? "Create task" : "Save changes"}
+                            </Button>
+                        </FormFooter>
+                    </>
+                }
+            >
+                <form id={formId} noValidate onSubmit={e => void handleSubmit(e)} className="flex flex-col gap-4">
+                    <Field label="Task" htmlFor={titleId}>
+                        <input id={titleId} ref={titleRef} value={title} onChange={e => setTitle(e.target.value)}
+                            onBlur={() => { if (title !== (task?.title ?? "")) setTitleChecked(true) }}
+                            placeholder="What needs doing?" autoFocus aria-invalid={titleError} aria-describedby={titleError ? titleErrorId : undefined}
+                            className={`${inputClass} w-full`} />
+                        {titleError && (
+                            <p id={titleErrorId} className={`${fieldErrorClass} flex items-center gap-1`}>
+                                <AlertCircle size={14} className="shrink-0" aria-hidden="true" />Say what needs doing.
+                            </p>
+                        )}
                     </Field>
-                )}
 
-                {mode === "create" && !board.canAssign && (
-                    <div className="flex items-center justify-between gap-3 border-t theme-border pt-4">
-                        <div id={claimLabelId} className="text-sm font-semibold theme-h1-color">Claim it for myself</div>
-                        <Toggle checked={claimSelf} onChange={setClaimSelf} aria-labelledby={claimLabelId} />
+                    <div className="flex gap-4">
+                        <div className="flex-1 min-w-0">
+                            <Field label="Subteam">
+                                <Dropdown value={bucket} onChange={setBucket} options={BUCKET_OPTIONS} triggerClassName={inputClass} label="Subteam" />
+                            </Field>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <Field label="Area (optional)" htmlFor={areaId}>
+                                <AreaInput id={areaId} value={area} onChange={setArea} suggestions={areaSuggestions(board.tasks, bucket)} placeholder="General" className={`${inputClass} w-full`} />
+                            </Field>
+                        </div>
                     </div>
-                )}
-            </form>
-        </Sheet>
+
+                    <Field label="Due date (optional)">
+                        <DatePicker label="Due date" value={dueDate} onChange={setDueDate} clearable />
+                    </Field>
+
+                    <Field label="Priority">
+                        {/* "Perish if not done" gets its own full-width row above the
+                            three regular segments -- four labels don't fit across a phone. */}
+                        {priorityChoices(board.canAssign, task?.priority).includes("critical") && (
+                            <button type="button" aria-pressed={priority === "critical"} onClick={() => setPriority("critical")} className={`${prioritySegClass} w-full uppercase tracking-wider`} style={prioritySegStyle(priority === "critical", true)}>
+                                ☠ {PRIORITY_LABEL.critical}
+                            </button>
+                        )}
+                        <div className="flex gap-2">
+                            {priorityChoices(board.canAssign, task?.priority).filter(p => p !== "critical").map(p => (
+                                <button key={p} type="button" aria-pressed={p === priority} onClick={() => setPriority(p)} className={`${prioritySegClass} flex-1`} style={prioritySegStyle(p === priority)}>
+                                    {PRIORITY_LABEL[p]}
+                                </button>
+                            ))}
+                        </div>
+                    </Field>
+
+                    {board.canAssign && (
+                        <Field label="Assign to">
+                            <Dropdown value={assigneeId} onChange={setAssigneeId} options={assigneeOptions(people)} triggerClassName={inputClass} searchable label="Assign to" />
+                        </Field>
+                    )}
+
+                    {showParts && (
+                        <Field label="Parts (optional)">
+                            {parts.length > 0 && (
+                                <ul className="divide-y divide-[var(--theme-border)]">
+                                    {parts.map(part => (
+                                        <li key={part.id} className="flex items-center gap-2 py-1">
+                                            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                                                <span className="text-sm font-semibold leading-snug break-words theme-h1-color">{part.name}</span>
+                                                {partLine(part) && <span className="text-xs theme-subtext-color break-words">{partLine(part)}</span>}
+                                            </span>
+                                            <Button variant="icon" aria-label={`Remove ${part.name}`} className="shrink-0" onClick={() => setParts(prev => prev.filter(x => x.id !== part.id))}>
+                                                <X size={16} aria-hidden="true" />
+                                            </Button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <Button variant="outlined" className="self-start" disabled={parts.length >= MAX_PARTS} onClick={() => setPicking(true)}>
+                                <Plus size={16} aria-hidden="true" />Add parts
+                            </Button>
+                        </Field>
+                    )}
+
+                    {mode === "create" && !board.canAssign && (
+                        <div className="flex items-center justify-between gap-3 border-t theme-border pt-4">
+                            <div id={claimLabelId} className="text-sm font-semibold theme-h1-color">Claim it for myself</div>
+                            <Toggle checked={claimSelf} onChange={setClaimSelf} aria-labelledby={claimLabelId} />
+                        </div>
+                    )}
+                </form>
+            </Sheet>
+            {/* Beside the sheet, not in its form: a new part's form would submit the task as well. */}
+            {picking && <NewTaskPartPicker chosen={parts} onAdd={added => setParts(prev => [...prev, ...added])} onClose={() => setPicking(false)} />}
+        </>
     )
+}
+
+/** Its own component so parts are only loaded once someone goes to add some. */
+function NewTaskPartPicker({ chosen, onAdd, onClose }: { chosen: Part[]; onAdd: (parts: Part[]) => void; onClose: () => void }) {
+    const partBoard = usePartBoard()
+    return <PartPicker board={partBoard} exclude={chosen.map(p => p.id)} max={MAX_PARTS - chosen.length} onConfirm={onAdd} onClose={onClose} />
 }
 
 /** `htmlFor` for a native input; the pickers name their own button. */

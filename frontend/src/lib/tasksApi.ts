@@ -42,6 +42,9 @@ export interface Task {
     updated_at: string
     contributors: Person[]
     note_count: number
+    /** Linked parts, archived ones left out, and how many of them are made or installed. */
+    part_count: number
+    parts_made_count: number
 }
 
 export interface Person {
@@ -69,6 +72,8 @@ export interface CreateTaskInput {
     due_date?: string | null
     assignee_id?: string | null
     event_key?: string | null
+    /** Parts to link from the start. The task isn't created if one is gone or archived. */
+    part_ids?: string[]
 }
 
 /** PATCH body — a subset of the editable fields. `status` excludes "done":
@@ -85,15 +90,17 @@ export interface UpdateTaskInput {
     event_key?: string | null
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${API}${path}`, {
         credentials: "include",
         headers: init?.body ? { "Content-Type": "application/json" } : undefined,
         ...init,
     })
     if (!res.ok) {
-        const data = await res.json().catch(() => null) as { detail?: string } | null
-        throw Object.assign(new Error(data?.detail ?? `HTTP ${res.status}`), { status: res.status })
+        const data = await res.json().catch(() => null) as { detail?: unknown } | null
+        // A validation 422 sends a list, which is not something to show a person.
+        const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`
+        throw Object.assign(new Error(detail), { status: res.status })
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>

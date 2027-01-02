@@ -30,7 +30,7 @@ const PENDING_LOGOUT_KEY = "sprocket-pending-logout"
 /** /bootstrap keys saved for offline use. Everything a member's own pages read; nothing from the control panel. */
 export const OFFLINE_KEYS = [
     "events", "meetings", "current_event", "event_keys",
-    "tasks", "task_people", "meeting_schedule", "meeting_absences",
+    "tasks", "task_people", "parts", "meeting_schedule", "meeting_absences",
     "attendance_leaderboard", "roles", "attendance_me",
 ] as const
 

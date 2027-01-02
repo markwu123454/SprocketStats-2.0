@@ -8,7 +8,7 @@ const task = (overrides: Partial<Task> = {}): Task => ({
     assignee_id: null, assignee_name: null, assignee_picture: null, due_date: null, event_key: null,
     created_by: "lead", created_by_name: "Lead", finished_by: null, finished_by_name: null,
     reviewed_by: null, reviewed_by_name: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z",
-    contributors: [], note_count: 0,
+    contributors: [], note_count: 0, part_count: 0, parts_made_count: 0,
     ...overrides,
 })
 

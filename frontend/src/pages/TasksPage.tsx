@@ -18,6 +18,7 @@ import { BUCKET_OPTIONS } from "@/lib/taskBuckets"
 import { STATUS_LABEL, type Task, type TaskStatus } from "@/lib/tasksApi"
 import { TASK_SORT_OPTIONS, compareDone, compareTasks, isOverdue, type TaskSort, type TasksPageState } from "@/lib/taskFormat"
 import { useIsMobile } from "@/lib/useIsMobile"
+import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
 import { useTaskBoard } from "@/lib/useTaskBoard"
 import { focusRing, typeTitle } from "@/lib/uiClasses"
 
@@ -31,8 +32,6 @@ const CONTROL = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-
 // Columns run in the order work moves; stacked sections lead with what you're doing now.
 const COLUMN_ORDER: TaskStatus[] = ["todo", "doing", "review", "done"]
 const STACKED_ORDER: TaskStatus[] = ["doing", "review", "todo", "done"]
-// The details sit beside the board from this width; narrower, they open over it.
-const SIDE_PANEL_MIN = 1280
 const SIDE_PANEL_WIDTH = 420
 // Columns need about 220px each (three, plus the folded Done); below that the
 // groups stack, with their cards in a grid.
@@ -41,16 +40,6 @@ const COLUMNS_MIN = 860
 const GROUP = "rounded-xl border theme-border theme-bg p-3 flex flex-col gap-2 min-w-0"
 // The sidebar and page gutters around the board.
 const CHROME = 244
-
-function useWindowWidth(): number {
-    const [width, setWidth] = useState(() => window.innerWidth)
-    useEffect(() => {
-        const onResize = () => setWidth(window.innerWidth)
-        window.addEventListener("resize", onResize)
-        return () => window.removeEventListener("resize", onResize)
-    }, [])
-    return width
-}
 
 /**
  * The task board: one layout for every screen. Tasks are grouped by status,

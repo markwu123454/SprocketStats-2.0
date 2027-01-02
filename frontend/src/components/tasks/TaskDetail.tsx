@@ -3,10 +3,13 @@ import { Link } from "react-router-dom"
 import { Pencil, Trash2 } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Dropdown from "@/components/ui/Dropdown"
+import TaskParts from "@/components/parts/TaskParts"
 import TaskAvatar from "@/components/tasks/TaskAvatar"
 import ContributorsSection from "@/components/tasks/TaskContributors"
 import NotesThread from "@/components/tasks/TaskNotes"
 import type { OnboardedUser } from "@/contexts/authContext"
+import { can } from "@/lib/permissions"
+import { confirmReview } from "@/lib/reviewGuard"
 import { bucketLabel } from "@/lib/taskBuckets"
 import {
     addContributor, leaveTask, removeContributor, reviewTask, unreviewTask, updateTask,
@@ -71,7 +74,11 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
                                         role="radio"
                                         aria-checked={active}
                                         disabled={!allowed && !active}
-                                        onClick={() => { if (!active && allowed) void run(() => updateTask(task.id, { status: s })) }}
+                                        onClick={async () => {
+                                            if (active || !allowed) return
+                                            if (s === "review" && !await confirmReview(task)) return
+                                            void run(() => updateTask(task.id, { status: s }))
+                                        }}
                                         className={`flex-1 min-w-0 min-h-11 md:min-h-10 rounded-lg text-xs sm:text-sm font-semibold disabled:cursor-not-allowed ${focusRing}`}
                                         style={{
                                             background: active ? "var(--theme-bg)" : "transparent",
@@ -145,6 +152,8 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
                 onRemoveContributor={id => void run(() => removeContributor(task.id, id))}
                 onLeave={() => void run(() => leaveTask(task.id))}
             />
+
+            {can(user.permissions, "parts.view") && <TaskParts task={task} board={board} user={user} />}
 
             <div className="border-t theme-border pt-4">
                 <NotesThread
