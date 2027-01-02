@@ -245,7 +245,7 @@ class RevisionStore(PartsStore):
 
 
 _DB_CALLS = (
-    "get_part", "list_parts", "list_part_tasks", "list_revisions", "get_revision", "get_part_file",
+    "get_part", "list_parts", "list_part_tasks", "list_part_handoffs", "list_revisions", "get_revision", "get_part_file",
     "create_revision", "add_part_file", "confirm_part_file", "discard_unconfirmed_file", "delete_part_file",
     "release_revision", "reject_revision",
 )
@@ -638,6 +638,13 @@ def test_release_leaves_later_stages_alone(app, store):
     _, revision = _draft(store, stage="making")
     store.add_file(revision)
     assert _as(app, LEAD).post(f"/parts/revisions/{revision}/release").json()["stage"] == "making"
+
+
+def test_the_part_a_release_returns_shows_the_viewer_their_own_picture(app, store):
+    _, revision = _draft(store, assignee_id=LEAD["sub"], assignee_picture=None)
+    store.add_file(revision)
+    body = _as(app, {**LEAD, "picture": "mine"}).post(f"/parts/revisions/{revision}/release").json()
+    assert body["assignee_picture"] == "mine"
 
 
 def test_release_needs_a_checked_file(app, store):

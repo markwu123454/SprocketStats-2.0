@@ -15,7 +15,8 @@ example.com, so they can never sign in with Google; use the dev sign-in):
   attendance leaderboard has numbers) and some absences
 * about 40 tasks in every status, with contributors and notes
 * two dozen parts in every stage and process (two archived), several linked to
-  those tasks
+  those tasks, some with an owner, contributors and a handoff history and the
+  rest unclaimed
 * three in-app notifications with responses, and two push messages with
   delivery logs
 * check-ins on the rosters of two events
@@ -129,6 +130,25 @@ TASK_PARTS = {
     "Tap the elevator tube ends": ["Elevator upright", "Elevator gusset"],
     "Add bumper mounts to the frame": ["Bumper bracket"],
     "Export drawings for the gearbox plates": ["Gearbox plate", "Gearbox standoff", "Encoder mount"],
+}
+# Part name -> who is on it, owner first. The rest are unclaimed. The scouting
+# lead is banned, so the part they own reads as unclaimed.
+PART_PEOPLE = {
+    "Drivetrain cross tube": ["cad-1"],
+    "Wheel axle": ["manufacturing-1", "manufacturing-2", "manufacturing-3"],
+    "Axle spacer": ["manufacturing-1"],
+    "Intake roller": ["cad-1", "cad-2"],
+    "Intake side plate": ["cad-lead", "manufacturing-4", "scouting-lead"],
+    "Elevator gusset": ["manufacturing-2", "cad-1"],
+    "Bumper backing board": ["manufacturing-3"],
+    "Gearbox plate": ["scouting-lead"],
+    "Gearbox standoff": ["manufacturing-lead", "mentor-1"],
+    "Electronics belly pan": ["captain", "manufacturing-5"],
+}
+# Part name -> (the owner before, the note left) for parts that changed hands.
+PART_HANDOFFS = {
+    "Wheel axle": ("cad-1", "Stock is cut, two left to turn."),
+    "Gearbox standoff": ("manufacturing-4", None),
 }
 
 
@@ -374,6 +394,23 @@ async def insert_parts(conn) -> int:
                 "INSERT INTO task_parts (task_id, part_id, added_by) "
                 "SELECT id, $2, $3 FROM tasks WHERE title = $1 AND created_by LIKE $4",
                 title, ids[name], PREFIX + "captain", PREFIX + "%")
+    for name, (owner, *helpers) in PART_PEOPLE.items():
+        await conn.execute("UPDATE parts SET assignee_id = $2 WHERE id = $1", ids[name], PREFIX + owner)
+        # One transaction has one now(), so the position keeps the listed order.
+        for position, helper in enumerate(helpers):
+            await conn.execute(
+                "INSERT INTO part_contributors (part_id, user_id, added_at) VALUES ($1, $2, $3)",
+                ids[name], PREFIX + helper, now + timedelta(microseconds=position))
+        # The owner claimed it, or an earlier one did and handed it over.
+        first, note = PART_HANDOFFS.get(name, (owner, None))
+        history = [(None, first, first, None, now - timedelta(days=3))]
+        if first != owner:
+            history.append((first, owner, first, note, now - timedelta(days=1)))
+        for before, after, by, why, at in history:
+            await conn.execute(
+                "INSERT INTO part_handoffs (part_id, from_user, to_user, by_user, note, created_at) "
+                "VALUES ($1, $2, $3, $4, $5, $6)",
+                ids[name], before and PREFIX + before, PREFIX + after, PREFIX + by, why, at)
     return len(ids)
 
 

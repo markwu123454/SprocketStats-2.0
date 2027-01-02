@@ -119,7 +119,10 @@ class PartsStore(FakeStore):
         self._check_number(None, {**fields, "archived_at": None})
         return self._joined_part(self.parts[self.add_part(**fields, created_by=created_by)])
 
-    async def update_part(self, part_id, fields):
+    async def list_part_handoffs(self, part_id):
+        return []
+
+    async def update_part(self, part_id, fields, actor_id=None):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
@@ -127,9 +130,9 @@ class PartsStore(FakeStore):
             raise db.PartArchivedError
         self._check_number(p["id"], {**p, **fields})
         p.update(fields)
-        return self._joined_part(p)
+        return self._joined_part(p), None
 
-    async def progress_part(self, part_id, expected_stage, stage, qty_made):
+    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id, take_over=False):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
@@ -142,7 +145,7 @@ class PartsStore(FakeStore):
             quantity = max(quantity, p["qty_needed"])
         p["stage"] = stage or p["stage"]
         p["qty_made"] = quantity
-        return self._joined_part(p)
+        return self._joined_part(p), None
 
     async def set_part_archived(self, part_id, archived):
         p = self.parts.get(str(part_id))
@@ -199,7 +202,7 @@ def store(monkeypatch):
         "get_task", "find_task_area", "create_task", "get_user", "get_comp_event",
         "list_parts", "get_part", "list_part_tasks", "find_part_subsystem", "create_part", "update_part",
         "progress_part", "set_part_archived", "list_task_parts", "link_task_parts", "unlink_task_part",
-        "list_revisions",
+        "list_revisions", "list_part_handoffs",
     ):
         monkeypatch.setattr(db, name, getattr(fake, name))
     monkeypatch.setattr(push_notify, "queue_push_later", lambda *a, **k: fake.pushes.append(a))

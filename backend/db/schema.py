@@ -116,6 +116,31 @@ _PART_REVISIONS_DDL = """
     CREATE INDEX IF NOT EXISTS part_files_revision_id_idx ON part_files (revision_id);
 """
 
+# Shared by init_db and migration 23 (idempotent). Who is on a part, as on a
+# task: one owner and any number of contributors. part_handoffs is the history
+# of owners; its time is the clock's, not the transaction's start, so rows that
+# waited for the part's lock still sort in the order they happened.
+_PART_PEOPLE_DDL = """
+    ALTER TABLE parts ADD COLUMN IF NOT EXISTS assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS parts_assignee_id_idx ON parts (assignee_id);
+    CREATE TABLE IF NOT EXISTS part_contributors (
+        part_id  UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        user_id  TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (part_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS part_handoffs (
+        id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_id    UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        from_user  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        to_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        by_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        note       TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+    CREATE INDEX IF NOT EXISTS part_handoffs_part_id_idx ON part_handoffs (part_id);
+"""
+
 # Shared by init_db and migration 13 (idempotent). A kiosk is registered when a
 # member allowed to authorize kiosks shows their code to its camera; the kiosk's
 # cookie then names the kiosk, not the person who set it up.
@@ -585,6 +610,7 @@ async def init_db():
                 )
                 await conn.execute(_PARTS_DDL)
                 await conn.execute(_PART_REVISIONS_DDL)
+                await conn.execute(_PART_PEOPLE_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1138,6 +1164,11 @@ async def _migration_0022_part_revisions(conn) -> None:
     await conn.execute(_PART_REVISIONS_DDL)
 
 
+async def _migration_0023_part_people(conn) -> None:
+    """Parts can be assigned, joined and handed over."""
+    await conn.execute(_PART_PEOPLE_DDL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1164,6 +1195,7 @@ _MIGRATIONS = [
     (20, _migration_0020_task_boards),
     (21, _migration_0021_parts),
     (22, _migration_0022_part_revisions),
+    (23, _migration_0023_part_people),
 ]
 
 

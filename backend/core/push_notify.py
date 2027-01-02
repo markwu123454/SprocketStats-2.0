@@ -216,6 +216,50 @@ def notify_task_assigned(task, assignee_id: str, actor: dict, as_contributor: bo
     queue_push_later([assignee_id], "task_assigned", "New task", body, "/tasks", f"task-{task['id']}")
 
 
+def _queue_part_push(part, user_id: str, title: str, body: str) -> None:
+    queue_push_later(
+        [user_id], "task_assigned", title, body, f"/parts?part={part['id']}", f"part-{part['id']}"
+    )
+
+
+# A push service may refuse more than 4096 bytes, and one non-ASCII character
+# can take 12 of them. The whole note is on the part.
+_PUSH_NOTE_LENGTH = 120
+
+
+def _who(actor: dict) -> str:
+    return actor.get("display_name") or actor.get("name") or "Someone"
+
+
+def notify_part_assigned(part, assignee_id: str, actor: dict, as_contributor: bool = False) -> None:
+    """``notify_task_assigned`` for a part."""
+    if assignee_id == actor["sub"]:
+        return
+    verb = "added you to" if as_contributor else "assigned you"
+    _queue_part_push(part, assignee_id, "New part", f"{_who(actor)} {verb} “{part['name']}”")
+
+
+def notify_part_handed(part, assignee_id: str, actor: dict, note: str | None) -> None:
+    """Tell the new owner who handed them ``part``, and why if they said."""
+    if assignee_id == actor["sub"]:
+        return
+    body = f"{_who(actor)} handed you “{part['name']}”"
+    if note:
+        if len(note) > _PUSH_NOTE_LENGTH:
+            note = note[:_PUSH_NOTE_LENGTH - 1].rstrip() + "…"
+        body += f": {note}"
+    _queue_part_push(part, assignee_id, "New part", body)
+
+
+def notify_part_replaced(part, previous_id: str | None, actor: dict) -> None:
+    """Tell an owner who lost ``part`` who has it now; ``part`` is the row after
+    the change. Silent when it went to nobody, or they gave it up themselves.
+    """
+    if previous_id in (None, actor["sub"]) or part["assignee_id"] in (None, previous_id):
+        return
+    _queue_part_push(part, previous_id, "Part handed on", f"{part['assignee_name']} has “{part['name']}” now")
+
+
 # ── Meeting absences ───────────────────────────────────────────────────────────
 
 async def absence_push(meeting, absentee: dict) -> OutboxPush | None:
@@ -385,6 +429,9 @@ __all__ = [
     "queue_push",
     "queue_push_later",
     "notify_task_assigned",
+    "notify_part_assigned",
+    "notify_part_handed",
+    "notify_part_replaced",
     "absence_push",
     "due_meeting_reminders",
     "due_event_reminders",

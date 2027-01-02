@@ -280,13 +280,13 @@ async def delete_file(file_id: uuid.UUID, user: dict = Depends(require_part_edit
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-async def _decided(result) -> dict:
+async def _decided(result, viewer: dict) -> dict:
     """Finish a release or reject: delete the dropped uploads, return the part."""
     if result is None:
         raise _missing("Revision")
     part_id, dropped = result
     await _discard(dropped)
-    return await part_detail(part_id)
+    return await part_detail(part_id, viewer)
 
 
 @router.post("/revisions/{revision_id}/release")
@@ -296,7 +296,7 @@ async def release_revision(revision_id: uuid.UUID, user: dict = Depends(require_
         released = await db.release_revision(revision_id, user["sub"])
     except (db.PartArchivedError, db.RevisionNotDraftError, db.RevisionEmptyError) as e:
         raise _conflict(e)
-    return await _decided(released)
+    return await _decided(released, user)
 
 
 @router.post("/revisions/{revision_id}/reject")
@@ -312,4 +312,4 @@ async def reject_revision(revision_id: uuid.UUID, body: RevisionReject, user: di
         rejected = await db.reject_revision(revision_id, user["sub"], note)
     except (db.PartArchivedError, db.RevisionNotDraftError) as e:
         raise _conflict(e)
-    return await _decided(rejected)
+    return await _decided(rejected, user)

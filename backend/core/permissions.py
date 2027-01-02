@@ -56,7 +56,9 @@ STUDENT_EMAIL_DOMAIN = "stu.wvusd.org"
 #   * `parts.view` -- read parts; `parts.edit` -- create and edit them;
 #     `parts.make` -- record shop progress; `parts.release` -- move a part into
 #     or out of design, archive and restore. Linking parts to a task also
-#     follows the task's own rules.
+#     follows the task's own rules. Holding `parts.edit` or `parts.make` is what
+#     lets someone be on a part (see `may_be_on_part`); `parts.release` also
+#     assigns it, adds or removes other people and hands on an installed one.
 # Visitors need no approval, so anyone with a Google account can be one: their
 # policy grants none of the above.
 ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
@@ -143,6 +145,22 @@ def role_requires_approval(role: str | None) -> bool:
     :returns: ``True`` if the role is locked behind approval, else ``False``.
     """
     return bool(get_perm(get_permissions_for_role(role), "requires_approval"))
+
+
+# Holding any one of these lets someone be on a part.
+PART_WORK = ("parts.edit", "parts.make")
+
+
+def may_be_on_part(person) -> bool:
+    """Whether a `users` row is approved, onboarded, not banned, and in a role
+    that works on parts."""
+    perms = get_permissions_for_role(person["role"])
+    return (
+        bool(person["onboarding_complete"])
+        and person["banned_at"] is None
+        and not (role_requires_approval(person["role"]) and person["approved_by"] is None)
+        and any(can(perms, path) for path in PART_WORK)
+    )
 
 
 def role_is_student(role: str | None) -> bool:
