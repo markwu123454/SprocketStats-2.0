@@ -81,6 +81,8 @@ export default function TasksPage() {
     const [openId, setOpenId] = useState<string | null>(null)
     const [editing, setEditing] = useState<Task | null>(null)
     const [creating, setCreating] = useState(false)
+    // Unposted notes by task id: each stays with its own task when another is opened.
+    const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({})
     const [highlightId, setHighlightId] = useState<string | null>(null)
 
     const openTask = openId ? tasks.find(t => t.id === openId) ?? null : null
@@ -177,7 +179,10 @@ export default function TasksPage() {
     )
 
     const detail = openTask && (
-        <TaskDetail task={openTask} board={board} user={user} people={people} onEdit={() => setEditing(openTask)} />
+        // Keyed: on a wide screen one task's details replace another's, and nothing may carry over.
+        <TaskDetail key={openTask.id} task={openTask} board={board} user={user} people={people}
+            noteDraft={noteDrafts[openTask.id] ?? ""} onNoteDraftChange={value => setNoteDrafts(prev => ({ ...prev, [openTask.id]: value }))}
+            onEdit={() => setEditing(openTask)} />
     )
 
     const detailError = actionError && <Notice className="flex-1 min-w-0" onDismiss={() => setActionError(null)}>{actionError}</Notice>
@@ -289,11 +294,11 @@ export default function TasksPage() {
                 <div role="status" aria-label="Loading tasks" className="grid gap-3 md:grid-cols-3">
                     {[0, 1, 2].map(i => <div key={i} className="flex flex-col gap-3"><Skeleton className="h-5 w-24" /><Skeleton className="h-24 w-full rounded-xl" /><Skeleton className="h-24 w-full rounded-xl" /></div>)}
                 </div>
-            ) : loadError && tasks.length === 0 ? null : nothingShown ? (
-                <div className="rounded-xl border theme-border theme-bg">{empty}</div>
-            ) : (
+            ) : loadError && tasks.length === 0 ? null : (
                 <div className="flex items-start gap-5">
-                    <div className={asColumns ? "flex-1 min-w-0 grid gap-4 items-start" : "flex-1 min-w-0 flex flex-col gap-5"}
+                    {nothingShown ? (
+                        <div className="flex-1 min-w-0 rounded-xl border theme-border theme-bg">{empty}</div>
+                    ) : <div className={asColumns ? "flex-1 min-w-0 grid gap-4 items-start" : "flex-1 min-w-0 flex flex-col gap-5"}
                         style={asColumns ? { gridTemplateColumns: `repeat(3, minmax(0, 1fr)) ${doneOpen ? "minmax(0, 1fr)" : "88px"}` } : undefined}>
                         {(asColumns ? COLUMN_ORDER : STACKED_ORDER).map(status => status === "done" ? (
                             <DoneColumn key="done" tasks={columns.done} open={doneOpen} onToggle={() => setDoneOpen(v => !v)} narrow={asColumns && !doneOpen} stacked={!asColumns} card={card} />
@@ -303,9 +308,10 @@ export default function TasksPage() {
                                 {columns[status].length > 0 && <Cards stacked={!asColumns}>{columns[status].map(card)}</Cards>}
                             </section>
                         ))}
-                    </div>
+                    </div>}
 
-                    {/* Wide screens: details beside the board. */}
+                    {/* Wide screens: details beside the board, even an empty one: claiming the last
+                        unclaimed task takes it off the board while you're still looking at it. */}
                     {wide && openTask && (
                         <aside aria-label="Task details" className="w-[400px] shrink-0 sticky top-4 self-start rounded-xl border theme-border theme-bg flex flex-col"
                             style={{ maxHeight: "calc(var(--app-vh, 100dvh) - 7rem)" }}>

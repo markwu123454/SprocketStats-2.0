@@ -34,9 +34,11 @@ interface PushMessage {
     title: string
     body: string
     target_roles: string[]
-    sent_count: number
+    // People, sorted as on the push's own page (see DeliveryDetails.summary).
     delivered_count: number
+    partial_count: number
     failed_count: number
+    pending_count: number
     created_by_name: string | null
     created_at: string
 }
@@ -58,6 +60,9 @@ interface FormState {
     body: string
     target_roles: string[]
 }
+
+// How often a push's page checks for new receipts while some are still pending.
+const PENDING_REFRESH_MS = 5000
 
 const EMPTY_FORM: FormState = { title: "", body: "", target_roles: [] }
 
@@ -104,13 +109,18 @@ function usePushData() {
     return { messages, catalog, roleLabels, error, load }
 }
 
-/** The worst outcome of a send, for its card: failures first, then pending. */
+/** How many people a push went to. */
+function audienceSize(m: PushMessage): number {
+    return m.delivered_count + m.partial_count + m.failed_count + m.pending_count
+}
+
+/** The worst outcome of a send, for its card: failures first, then partial, then pending. */
 function listBadge(m: PushMessage) {
     // Nobody in the audience had push on: nothing was sent.
-    if (m.sent_count === 0) return { label: "No devices", color: "var(--theme-subtext-color)" }
+    if (audienceSize(m) === 0) return { label: "No devices", color: "var(--theme-subtext-color)" }
     if (m.failed_count > 0) return { label: `${m.failed_count} failed`, color: STATUS_FAIL }
-    const pending = Math.max(0, m.sent_count - m.delivered_count)
-    if (pending > 0) return { label: `${pending} pending`, color: STATUS_WARN }
+    if (m.partial_count > 0) return { label: `${m.partial_count} partial`, color: STATUS_WARN }
+    if (m.pending_count > 0) return { label: `${m.pending_count} pending`, color: STATUS_WARN }
     return { label: "All delivered", color: STATUS_OK }
 }
 
@@ -158,10 +168,8 @@ export default function PushNotificationsPage() {
 
 function PushCard({ message: m, roleLabels, onOpen }: { message: PushMessage, roleLabels: Record<string, string>, onOpen: () => void }) {
     const badge = listBadge(m)
-    // Out of delivered + failed, like the push's own page: `sent_count` is devices at send
-    // time (banned members included), so it doesn't line up with the per-person tallies.
-    const reached = m.delivered_count + m.failed_count
-    const pct = reached > 0 ? Math.round((m.delivered_count / reached) * 100) : 0
+    const total = audienceSize(m)
+    const pct = total > 0 ? Math.round((m.delivered_count / total) * 100) : 0
     return (
         <button type="button" onClick={onOpen}
             className={`text-left flex flex-col gap-3 rounded-xl border p-4 theme-border theme-bg transition-colors hover:border-(--theme-outline) ${focusRing}`}>
@@ -178,10 +186,10 @@ function PushCard({ message: m, roleLabels, onOpen }: { message: PushMessage, ro
                     To {formatRoles(m.target_roles, roleLabels, true)} · by {m.created_by_name ?? "someone"} · {shortDate(m.created_at)}
                 </span>
             </div>
-            {reached > 0 && (
+            {total > 0 && (
                 <div className="flex flex-col gap-1.5">
                     <div className="flex items-baseline justify-between gap-2 text-xs theme-subtext-color">
-                        <span>{m.delivered_count} of {reached} delivered</span>
+                        <span>{m.delivered_count} of {total} delivered</span>
                         <span className="font-semibold theme-text-contrast">{pct}%</span>
                     </div>
                     <Bar pct={pct} />
@@ -274,19 +282,31 @@ export function PushDetailPage() {
     const [error, setError] = useState<string | null>(null)
     const [search, setSearch] = useState("")
 
-    const load = useCallback(async () => {
+    // `quiet`: a background refresh, which keeps what's on screen if it fails.
+    const load = useCallback(async (quiet = false) => {
         if (!id) return
-        setError(null)
+        if (!quiet) setError(null)
         try {
             const res = await fetch(`${API}/push/${id}/deliveries`, { credentials: "include" })
             if (!res.ok) throw new Error("deliveries")
             setData(await res.json() as DeliveryDetails)
         } catch {
-            setError("Couldn't load who got it.")
+            if (!quiet) setError("Couldn't load who got it.")
         }
     }, [id])
 
     useEffect(() => { void load() }, [load])
+
+    // Receipts keep arriving after a send, so refresh until nobody is pending. That
+    // always ends: the server counts a device with no receipt after 10 minutes as failed.
+    const waiting = (data?.summary.pending ?? 0) > 0
+    useEffect(() => {
+        if (!waiting) return
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") void load(true)
+        }, PENDING_REFRESH_MS)
+        return () => window.clearInterval(timer)
+    }, [waiting, load])
 
     const q = search.trim().toLowerCase()
     const matches = (d: DeliveryRow) => !q || (d.user_name ?? "Unknown user").toLowerCase().includes(q)

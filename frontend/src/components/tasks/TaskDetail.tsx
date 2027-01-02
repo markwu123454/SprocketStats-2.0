@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { Pencil, Trash2 } from "lucide-react"
 import Button from "@/components/ui/Button"
@@ -25,14 +25,16 @@ const STATUSES: SettableStatus[] = ["todo", "doing", "review"]
  * owner, helpers, notes, edit and delete. The page shows it in a side panel
  * on web and in a full sheet on phones; this is only the contents.
  */
-export default function TaskDetail({ task, board, user, people, onEdit }: {
+export default function TaskDetail({ task, board, user, people, noteDraft, onNoteDraftChange, onEdit }: {
     task: Task
     board: TaskBoard
     user: OnboardedUser
     people: Person[]
+    /** The note being written on this task. */
+    noteDraft: string
+    onNoteDraftChange: (value: string) => void
     onEdit: () => void
 }) {
-    const [draft, setDraft] = useState("")
     const run = board.runAction
     const done = task.status === "done"
     const review = task.status === "review"
@@ -153,8 +155,8 @@ export default function TaskDetail({ task, board, user, people, onEdit }: {
                     canAssign={board.canAssign}
                     readOnly={!writable}
                     unreadCount={board.unread(task)}
-                    draft={draft}
-                    onDraftChange={setDraft}
+                    draft={noteDraft}
+                    onDraftChange={onNoteDraftChange}
                     onNoteCountChange={board.bumpNoteCount}
                 />
             </div>
