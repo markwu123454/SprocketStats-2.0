@@ -36,6 +36,9 @@ export default function ContributorsSection({ task, canAssign, readOnly, current
     const contributorsAllowed = !readOnly && !!task.assignee_id && task.status !== "done"
     const showAddContributor = contributorsAllowed && (canAssign ? addOtherOptions.length > 0 : (!isAssignee && !isContributor))
 
+    // A heading over nothing says nothing.
+    if (task.contributors.length === 0 && !showAddContributor) return null
+
     return (
         <div className="flex flex-col gap-2">
             <span className={detailLabelClass}>Helping</span>

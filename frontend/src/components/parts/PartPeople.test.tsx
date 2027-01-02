@@ -60,11 +60,11 @@ const detail = () => ({ ...current, tasks: [], files: [], handoffs })
 
 const settle = () => act(async () => { await new Promise(r => setTimeout(r, 0)) })
 let store: ReturnType<typeof createBootstrapLatest>
-const open = async (over: Partial<Part> = {}) => {
+const open = async (over: Partial<Part> = {}, link = "") => {
     current = part(over)
     store = createBootstrapLatest()
     await act(async () => root.render(createElement(BootstrapLatestContext.Provider, { value: store },
-        createElement(MemoryRouter, { initialEntries: ["/parts?part=p1"] }, createElement(PartsPage)))))
+        createElement(MemoryRouter, { initialEntries: [`/parts?part=p1${link}`] }, createElement(PartsPage)))))
     await settle()
 }
 const panel = () => document.querySelector<HTMLElement>("aside[aria-label='Part details']")!
@@ -152,6 +152,33 @@ describe("designed by and made by", () => {
         await click("Hand off to Ryan")
         expect(mocks.handOffPart).toHaveBeenCalledWith("p1", "maker", "u5", "u3", "Stock is cut.")
         expect(find("Made by: Ryan Fox")).toBeTruthy()
+    })
+
+    it("assigns a part nobody is making, without taking it first", async () => {
+        await open({ maker_id: null, maker_name: null })
+        await click("Assign")
+        expect(sheetText()).toContain("Who's making it?")
+        await click("Ryan FoxManufacturing")
+        await click("Assign to Ryan")
+        expect(mocks.handOffPart).toHaveBeenCalledTimes(1)
+        expect(mocks.handOffPart).toHaveBeenCalledWith("p1", "maker", "u5", null, "")
+        expect(find("Made by: Ryan Fox")).toBeTruthy()
+        expect(find("Assign")).toBeUndefined()
+    })
+
+    it("scrolls to the questions from a question's push, and not otherwise", async () => {
+        const scrolled = vi.fn()
+        Element.prototype.scrollIntoView = function () { if (this.querySelector("textarea[aria-label='Ask or answer']") && !this.matches("li")) scrolled() }
+        try {
+            await open()
+            expect(scrolled).not.toHaveBeenCalled()
+            act(() => root.unmount())
+            root = createRoot(host)
+            await open({}, "&questions=1")
+            expect(scrolled).toHaveBeenCalled()
+        } finally {
+            delete (Element.prototype as Partial<Element>).scrollIntoView
+        }
     })
 
     it("puts CAD first for the design", async () => {

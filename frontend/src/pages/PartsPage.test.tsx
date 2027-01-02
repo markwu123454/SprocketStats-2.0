@@ -294,16 +294,16 @@ describe("stage and count", () => {
 
     it.each([
         ["someone who only makes, part in design", MAKE_ONLY, "design", null, null],
-        ["someone who only makes, part ready", MAKE_ONLY, "ready", "Start making", ["Ready to make", "Making", "Made", "Installed"]],
-        ["a maker, part in design", MAKER, "design", "Mark ready to make", ["In design", "Ready to make", "Making", "Made", "Installed"]],
-        ["a CAD member, part in design", CAD, "design", "Mark ready to make", ["In design", "Ready to make"]],
-        ["a CAD member, part ready", CAD, "ready", null, ["In design", "Ready to make"]],
-        ["a captain, part in design", CAPTAIN, "design", "Mark ready to make", ["In design", "Ready to make", "Making", "Made", "Installed"]],
+        ["someone who only makes, part ready", MAKE_ONLY, "ready", "Start making", ["Ready", "Making", "Made", "Installed"]],
+        ["a maker, part in design", MAKER, "design", "Mark ready", ["In design", "Ready", "Making", "Made", "Installed"]],
+        ["a CAD member, part in design", CAD, "design", "Mark ready", ["In design", "Ready"]],
+        ["a CAD member, part ready", CAD, "ready", null, ["In design", "Ready"]],
+        ["a captain, part in design", CAPTAIN, "design", "Mark ready", ["In design", "Ready", "Making", "Made", "Installed"]],
         ["a CAD member, part being made", CAD, "making", null, null],
-        ["a maker, part installed", MAKER, "installed", null, ["In design", "Ready to make", "Making", "Made", "Installed"]],
+        ["a maker, part installed", MAKER, "installed", null, ["In design", "Ready", "Making", "Made", "Installed"]],
     ] as const)("offers %s the right moves", async (_, who, stage, next, moves) => {
         await stageMenu(who, stage)
-        for (const label of ["Mark ready to make", "Start making", "Mark made", "Mark installed"]) {
+        for (const label of ["Mark ready", "Start making", "Mark made", "Mark installed"]) {
             expect(!!find(label)).toBe(label === next)
         }
         const trigger = buttons().find(b => nameOf(b).startsWith("Stage: ") && panel()!.contains(b))
@@ -522,8 +522,8 @@ describe("sorting", () => {
         await renderPage()
         await sortBy("Stage")
         await openRow("Spacer")
-        await click("Mark ready to make")
-        expect(headings()).toEqual(["Ready to make1", "Making1"])
+        await click("Mark ready")
+        expect(headings()).toEqual(["Ready1", "Making1"])
         expect(panel()?.querySelector("h2")?.textContent).toBe("Spacer")
         expect(search).toContain("part=p2")
     })

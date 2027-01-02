@@ -779,7 +779,7 @@ def test_later_stages_remove_nobody(app, store):
 @pytest.mark.parametrize("stage", ["design", "ready", "making", "made", "installed"])
 def test_the_maker_asks_and_the_designer_answers(app, store, stage):
     part = store.add_part(stage=stage, designer_id=OTHER, maker_id=ME)
-    link = (f"/parts?part={part}", f"part-notes-{part}")
+    link = (f"/parts?part={part}&questions=1", f"part-notes-{part}")
     resp = _say(app, SHOP, part, "  Why 3mm?  ")
     assert resp.status_code == 200
     assert set(resp.json()) == {

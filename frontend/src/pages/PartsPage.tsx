@@ -12,6 +12,7 @@ import PartBatch, { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
 import PartFormSheet from "@/components/parts/PartFormSheet"
+import StepButton from "@/components/parts/StepButton"
 import { useOnboardedUser } from "@/contexts/authContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import {
@@ -22,6 +23,8 @@ import { useBatchUpload } from "@/lib/useBatchUpload"
 import { PART_SORTS, asPartSort, groupParts, type PartSort } from "@/lib/partSort"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
+import { useKeepFocus } from "@/lib/useKeepFocus"
+import { useStepUndo } from "@/lib/useStepUndo"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
 import { focusRing, typeTitle } from "@/lib/uiClasses"
 
@@ -47,6 +50,11 @@ export default function PartsPage() {
     usePageHeader("Parts")
     const user = useOnboardedUser()
     const board = usePartBoard()
+    const steps = useStepUndo(board)
+    const list = useRef<HTMLDivElement>(null)
+    const filterButton = useRef<HTMLButtonElement>(null)
+    // The button, not the search field, which would raise a phone's keyboard.
+    const keepFocus = useKeepFocus(list, () => list.current?.querySelector("[data-part-id]") ? null : filterButton.current)
     const { loading, loadError, actionError, setActionError, find, applyPart } = board
     const isMobile = useIsMobile()
     const wide = useWindowWidth() >= SIDE_PANEL_MIN
@@ -77,6 +85,8 @@ export default function PartsPage() {
         const next = new URLSearchParams(prev)
         if (id) next.set("part", id)
         else next.delete("part")
+        // Only a push's own link goes straight to the questions.
+        next.delete("questions")
         return next
     }, { replace: true, state: location.state })
     const setOpenIdRef = useRef(setOpenId)
@@ -136,7 +146,9 @@ export default function PartsPage() {
     }
     const mine = all.filter(p => isMyPart(p, user.id))
     const viewCounts = { mine: mine.length, all: all.length }
-    const visible = filterParts(view === "mine" ? mine : all, active)
+    // A part just moved on a row stays where it was until its Undo goes.
+    const visible = filterParts((view === "mine" ? mine : all).map(steps.placed), active)
+    const byId = new Map(all.map(p => [p.id, p]))
     const groups = groupParts(visible, sort)
     // Stage counts only where it's behind the button: on web it has its own control.
     const activeFilters = (isMobile && active.stage ? 1 : 0) + (active.process ? 1 : 0) + (active.subsystem ? 1 : 0)
@@ -189,7 +201,7 @@ export default function PartsPage() {
                     </div>
                 )}
 
-                <button type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
+                <button ref={filterButton} type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
                     className={`${CONTROL} min-w-11 flex items-center justify-center gap-2 shrink-0 cursor-pointer ${focusRing}`}
                     style={activeFilters > 0 ? { borderColor: "var(--theme-text-contrast)", color: "var(--theme-text-contrast)" } : undefined}>
                     <SlidersHorizontal size={16} aria-hidden="true" />
@@ -240,7 +252,7 @@ export default function PartsPage() {
             <PartBatch board={board} upload={upload} openId={openPart?.id ?? null} />
 
             <div className="flex items-start gap-5">
-                <div className="flex-1 min-w-0">
+                <div ref={list} {...keepFocus} className="flex-1 min-w-0">
                     {listLoading ? (
                         <div role="status" aria-label="Loading parts" className="flex flex-col gap-2">
                             {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
@@ -257,7 +269,13 @@ export default function PartsPage() {
                                         </h2>
                                     </li>
                                 ),
-                                ...g.parts.map(p => <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)} />),
+                                ...g.parts.map(placed => {
+                                    const p = byId.get(placed.id)!
+                                    return (
+                                        <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)}
+                                            steps={steps.any && !p.archived_at} step={<StepButton part={p} steps={steps} />} />
+                                    )
+                                }),
                             ])}
                         </ul>
                     ) : (

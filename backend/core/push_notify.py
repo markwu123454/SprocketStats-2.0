@@ -276,7 +276,7 @@ def notify_part_note(part, recipients: list[str], actor: dict, body: str) -> Non
         return
     queue_push_later(
         recipients, "task_assigned", f"{_who(actor)} on {part['name']}", _cut(body),
-        f"/parts?part={part['id']}", f"part-notes-{part['id']}",
+        f"/parts?part={part['id']}&questions=1", f"part-notes-{part['id']}",
     )
 
 

@@ -130,7 +130,15 @@ export default function PartPeople({ part, board, onAsk }: {
         const id = part[`${role}_id`]
         if (!id) {
             return canChange && (
-                <Button variant="outlined" className={waitingClass} aria-disabled={busy} onClick={() => void hand(role, user.id, null)}>{mine}</Button>
+                <>
+                    <Button variant="outlined" className={waitingClass} aria-disabled={busy} onClick={() => void hand(role, user.id, null)}>{mine}</Button>
+                    {role === "maker" && (
+                        <button type="button" onClick={() => openSheet(role, null)}
+                            className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
+                            Assign
+                        </button>
+                    )}
+                </>
             )
         }
         const name = part[`${role}_name`] ?? "Someone"
@@ -171,12 +179,12 @@ export default function PartPeople({ part, board, onAsk }: {
             {(shown.length > 0 || helping) && (
                 <div ref={rows} className="border-t theme-border pt-4 flex flex-col gap-3">
                     {shown.length > 0 && (
-                        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-start">
+                        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-3 items-start">
                             {shown.map(r => (
                                 <div key={r.role} className="contents">
                                     {/* Level with the name, even when Ask wraps under it. */}
                                     <span className={`flex items-center ${canChange ? "min-h-11 md:min-h-10" : "min-h-8"} ${typeH2} theme-subtext-color`}>{r.label}</span>
-                                    <div data-role={r.role} className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-3">
+                                    <div data-role={r.role} className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-3">
                                         {r.content}
                                         {r.role === "designer" && canWrite && designer && (
                                             <button type="button" onClick={onAsk}
@@ -213,7 +221,7 @@ export default function PartPeople({ part, board, onAsk }: {
             )}
             <PartHistory part={part} offline={board.offline} />
             {handing && canChange && (
-                <HandoffSheet role={handing.role} people={people} failed={peopleFailed} onRetry={loadPeople}
+                <HandoffSheet role={handing.role} first={handing.holder === null} people={people} failed={peopleFailed} onRetry={loadPeople}
                     exclude={[user.id, handing.holder]}
                     error={handing.error} saving={busy}
                     onClose={closeSheet}

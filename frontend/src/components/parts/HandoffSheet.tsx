@@ -16,8 +16,10 @@ const LIKELY: Record<PartRole, string> = { designer: "cad", maker: "manufacturin
 const subteamName = (subteam: string) => subteam === "cad" ? "CAD" : subteam.charAt(0).toUpperCase() + subteam.slice(1)
 
 /** Pick who gets the making or the design, say something if you like, and hand it over. */
-export default function HandoffSheet({ role, people, failed, onRetry, exclude, error, saving, onSubmit, onClose }: {
+export default function HandoffSheet({ role, first, people, failed, onRetry, exclude, error, saving, onSubmit, onClose }: {
     role: PartRole
+    /** Nobody has it yet. */
+    first: boolean
     /** Null while loading. */
     people: PartPerson[] | null
     failed: boolean
@@ -41,7 +43,7 @@ export default function HandoffSheet({ role, people, failed, onRetry, exclude, e
     const picked = people?.find(p => p.id === pickedId && !exclude.includes(p.id))
 
     return (
-        <Sheet title={role === "maker" ? "Hand off the making" : "Hand off the design"} onClose={onClose} dirty={note.trim() !== ""}
+        <Sheet title={first ? (role === "maker" ? "Who's making it?" : "Who designed it?") : role === "maker" ? "Hand off the making" : "Hand off the design"} onClose={onClose} dirty={note.trim() !== ""}
             footer={(picked || error) && (
                 <FormFooter safeArea>
                     <div className="flex-1 min-w-0 flex flex-col gap-2">
@@ -51,7 +53,7 @@ export default function HandoffSheet({ role, people, failed, onRetry, exclude, e
                                 <input value={note} onChange={e => setNote(e.target.value)} maxLength={500}
                                     aria-label="Note (optional)" placeholder="Note (optional)" className={`${inputClass} w-full`} />
                                 <Button className={waitingClass} aria-disabled={saving} onClick={() => onSubmit(picked.id, note.trim())}>
-                                    Hand off to {picked.display_name.split(" ")[0]}
+                                    {first ? "Assign to" : "Hand off to"} {picked.display_name.split(" ")[0]}
                                 </Button>
                             </>
                         )}
