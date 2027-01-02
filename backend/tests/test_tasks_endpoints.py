@@ -74,6 +74,7 @@ class FakeStore:
             "finished_by": None,
             "reviewed_by": None,
             "event_key": None,
+            "uses_parts": False,
             "created_at": now,
             "updated_at": now,
         }
@@ -134,8 +135,9 @@ class FakeStore:
         return matches[0]["area"] if matches else None
 
     async def create_task(self, title, area, bucket, priority, due_date, assignee_id, created_by, event_key=None,
-                          part_ids=None):
+                          part_ids=None, uses_parts=False):
         tid = self.add_task(
+            uses_parts=uses_parts or bool(part_ids),
             title=title, area=area, bucket=bucket, priority=priority,
             due_date=due_date, assignee_id=assignee_id, created_by=created_by,
             event_key=event_key,

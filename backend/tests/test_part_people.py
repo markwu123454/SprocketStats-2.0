@@ -732,6 +732,13 @@ def test_only_a_move_to_making_takes_a_part(app, store):
     assert store.holder(part) is None and not store.handoffs
 
 
+def test_correcting_a_made_part_back_names_no_maker(app, store):
+    part = store.add_part(stage="made", qty_made=1)
+    resp = _progress(app, SHOP, part, expected_stage="made", stage="making", qty_made=0)
+    assert (resp.status_code, resp.json()["maker_id"]) == (200, None)
+    assert not store.handoffs
+
+
 def test_a_refused_move_changes_nobody(app, store):
     part = store.add_part(stage="ready")
     assert _start(app, part, user=CAD).status_code == 403

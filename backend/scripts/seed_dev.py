@@ -414,6 +414,9 @@ async def insert_parts(conn) -> int:
             PREFIX + PART_DESIGNERS.get(name, creator),
             now if name in ARCHIVED_PARTS else None, created,
         )
+    await conn.execute(
+        "UPDATE tasks SET uses_parts = true WHERE title = ANY($1::text[]) AND created_by LIKE $2",
+        list(TASK_PARTS), PREFIX + "%")
     for title, names in TASK_PARTS.items():
         for name in names:
             await conn.execute(

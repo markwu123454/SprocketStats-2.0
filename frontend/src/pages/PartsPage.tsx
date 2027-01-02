@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useSearchParams } from "react-router-dom"
-import { Plus, Search, SlidersHorizontal, X } from "lucide-react"
+import { ArrowUpDown, Plus, Search, SlidersHorizontal, X } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Checkbox from "@/components/ui/Checkbox"
 import Dropdown from "@/components/ui/Dropdown"
@@ -16,6 +16,7 @@ import {
     NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
+import { PART_SORTS, asPartSort, groupParts, type PartSort } from "@/lib/partSort"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
@@ -24,6 +25,7 @@ import { focusRing, typeTitle } from "@/lib/uiClasses"
 const CONTROL = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-11 md:min-h-10 text-sm"
 const GONE = "That part doesn't exist any more."
 const LOAD_FAILED = "Couldn't load that part."
+const SORT_KEY = "parts-sort"
 
 const STAGE_OPTIONS = [{ value: "", label: "All stages" }, ...STAGES.map(s => ({ value: s, label: STAGE_LABEL[s] }))]
 const PROCESS_OPTIONS = [
@@ -46,6 +48,11 @@ export default function PartsPage() {
 
     const [filters, setFilters] = useState<PartFilters>(NO_FILTERS)
     const set = (patch: Partial<PartFilters>) => setFilters(f => ({ ...f, ...patch }))
+    const [sort, setSort] = useState<PartSort>(() => asPartSort(localStorage.getItem(SORT_KEY)))
+    const pickSort = (value: string) => {
+        setSort(asPartSort(value))
+        localStorage.setItem(SORT_KEY, value)
+    }
     const [filtersOpen, setFiltersOpen] = useState(false)
     const [wantArchived, setWantArchived] = useState(false)
     const showArchived = wantArchived && board.canRelease
@@ -121,6 +128,7 @@ export default function PartsPage() {
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
     }
     const visible = filterParts(all, active)
+    const groups = groupParts(visible, sort)
     // Stage counts only where it's behind the button: on web it has its own control.
     const activeFilters = (isMobile && active.stage ? 1 : 0) + (active.process ? 1 : 0) + (active.subsystem ? 1 : 0)
         + (showArchived ? 1 : 0)
@@ -147,6 +155,13 @@ export default function PartsPage() {
                 </label>
 
                 {!isMobile && <div className="w-44">{stageFilter}</div>}
+                {!isMobile && (
+                    <div className="w-52">
+                        {/* Tall enough for every sort: a cut-off menu here gives no sign there's more. */}
+                        <Dropdown value={sort} onChange={pickSort} label="Sort" initialMaxHeight={304} triggerClassName={`${CONTROL} w-full`}
+                            options={PART_SORTS.map(s => ({ value: s.value, label: `Sort: ${s.label}` }))} />
+                    </div>
+                )}
 
                 <button type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
                     className={`${CONTROL} min-w-11 flex items-center justify-center gap-2 shrink-0 cursor-pointer ${focusRing}`}
@@ -155,6 +170,11 @@ export default function PartsPage() {
                     <span className="hidden sm:inline">Filter</span>
                     {activeFilters > 0 && <span className="text-xs font-bold">{activeFilters}</span>}
                 </button>
+
+                {isMobile && (
+                    <Dropdown value={sort} onChange={pickSort} label="Sort" className="shrink-0" options={PART_SORTS}
+                        triggerClassName={`${CONTROL} min-w-11 cursor-pointer`} triggerContent={<ArrowUpDown size={16} aria-hidden="true" />} />
+                )}
             </div>
 
             {filtersOpen && (
@@ -197,7 +217,18 @@ export default function PartsPage() {
                         </div>
                     ) : listError && all.length === 0 ? null : visible.length > 0 ? (
                         <ul className="rounded-xl border theme-border theme-bg overflow-hidden divide-y divide-[var(--theme-border)]">
-                            {visible.map(p => <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)} />)}
+                            {/* One flat list, headings among the rows: a row that changes group is moved, not remade. */}
+                            {groups.flatMap(g => [
+                                g.heading !== null && (
+                                    <li key={`group ${g.key}`}>
+                                        <h2 className="flex items-baseline justify-between gap-2 px-4 pt-4 pb-2 text-xs font-semibold uppercase tracking-widest theme-subtext-color">
+                                            <span className="min-w-0 break-words">{g.heading}</span>
+                                            <span className="tracking-normal">{g.parts.length}</span>
+                                        </h2>
+                                    </li>
+                                ),
+                                ...g.parts.map(p => <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)} />),
+                            ])}
                         </ul>
                     ) : (
                         <div className="rounded-xl border theme-border theme-bg">

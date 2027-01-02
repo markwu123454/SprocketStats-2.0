@@ -139,6 +139,12 @@ _PART_PEOPLE_DDL = """
     CREATE INDEX IF NOT EXISTS part_notes_part_id_idx ON part_notes (part_id, created_at);
 """
 
+# Run once by migration 24: tasks linked before the column existed show their parts.
+_USES_PARTS_BACKFILL = """
+    UPDATE tasks SET uses_parts = true
+    WHERE EXISTS (SELECT 1 FROM task_parts l WHERE l.task_id = tasks.id)
+"""
+
 # Shared by init_db and migration 13 (idempotent). A kiosk is registered when a
 # member allowed to authorize kiosks shows their code to its camera; the kiosk's
 # cookie then names the kiosk, not the person who set it up.
@@ -576,6 +582,7 @@ async def init_db():
                         finished_by TEXT        REFERENCES users(id) ON DELETE SET NULL,
                         reviewed_by TEXT        REFERENCES users(id) ON DELETE SET NULL,
                         event_key   TEXT        REFERENCES events(hub_key) ON DELETE SET NULL ON UPDATE CASCADE,
+                        uses_parts  BOOLEAN     NOT NULL DEFAULT false,
                         created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
                         updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
                     )
@@ -1175,6 +1182,12 @@ async def _migration_0023_part_people(conn) -> None:
     """)
 
 
+async def _migration_0024_task_uses_parts(conn) -> None:
+    """Whether a task shows a Parts section; off unless it uses parts."""
+    await conn.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS uses_parts BOOLEAN NOT NULL DEFAULT false")
+    await conn.execute(_USES_PARTS_BACKFILL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1202,6 +1215,7 @@ _MIGRATIONS = [
     (21, _migration_0021_parts),
     (22, _migration_0022_part_files),
     (23, _migration_0023_part_people),
+    (24, _migration_0024_task_uses_parts),
 ]
 
 

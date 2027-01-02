@@ -61,21 +61,21 @@ export default function PartPicker({ board, exclude = [], max = MAX_PARTS, onCon
             await onConfirm(chosen)
             if (mounted.current) onClose()
         } catch (err) {
-            setError(failMessage(err, "Couldn't add the parts."))
+            setError(failMessage(err, "Couldn't link the parts."))
             setSaving(false)
         }
     }
 
     return (
         <>
-            <Sheet title="Add parts" onClose={onClose}
+            <Sheet title="Link part" onClose={onClose}
                 footer={
                     <>
                         {error && <div className="border-t theme-border px-4 md:px-6 py-3"><Notice onDismiss={() => setError(null)}>{error}</Notice></div>}
                         <FormFooter safeArea>
                             <Button variant="text" size="footer" className="md:ml-auto" disabled={saving} onClick={onClose}>Cancel</Button>
                             <Button size="footer" className="flex-1 md:flex-none" disabled={saving || chosen.length === 0} onClick={() => void confirm()}>
-                                {saving ? "Adding…" : chosen.length === 0 ? "Add parts" : `Add ${chosen.length} ${chosen.length === 1 ? "part" : "parts"}`}
+                                {saving ? "Linking…" : chosen.length === 0 ? "Link part" : `Link ${chosen.length} ${chosen.length === 1 ? "part" : "parts"}`}
                             </Button>
                         </FormFooter>
                     </>

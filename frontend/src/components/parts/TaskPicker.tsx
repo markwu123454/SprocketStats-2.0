@@ -11,7 +11,7 @@ import { bucketLabel } from "@/lib/taskBuckets"
 import { STATUS_LABEL, type Task } from "@/lib/tasksApi"
 import { inputClass, waitingClass } from "@/lib/uiClasses"
 
-/** Choose several tasks to put a part on. Unfinished ones come first. */
+/** Choose several tasks to link a part to. Unfinished ones come first. */
 export default function TaskPicker({ tasks, emptyTitle, loadError, onRetry, onConfirm, onClose }: {
     /** The tasks that may be chosen, or null while they're loading. */
     tasks: Task[] | null
@@ -58,7 +58,7 @@ export default function TaskPicker({ tasks, emptyTitle, loadError, onRetry, onCo
     }
 
     return (
-        <Sheet title="Add to task" onClose={onClose}
+        <Sheet title="Link task" onClose={onClose}
             footer={
                 <>
                     {error && <div className="border-t theme-border px-4 md:px-6 py-3"><Notice onDismiss={() => setError(null)}>{error}</Notice></div>}
@@ -67,7 +67,7 @@ export default function TaskPicker({ tasks, emptyTitle, loadError, onRetry, onCo
                             onClick={() => { if (!sending.current) onClose() }}>Cancel</Button>
                         <Button size="footer" className={`flex-1 md:flex-none ${waitingClass}`} aria-disabled={saving}
                             disabled={!saving && chosen.length === 0} onClick={() => void confirm()}>
-                            {saving ? "Adding…" : chosen.length === 0 ? "Add to task" : `Add to ${chosen.length} ${chosen.length === 1 ? "task" : "tasks"}`}
+                            {saving ? "Linking…" : chosen.length === 0 ? "Link task" : `Link ${chosen.length} ${chosen.length === 1 ? "task" : "tasks"}`}
                         </Button>
                     </FormFooter>
                 </>
