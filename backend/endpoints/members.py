@@ -111,7 +111,7 @@ async def _authorize_edits(actor: dict, updates: list["MemberUpdate"]) -> None:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This member is outside your editing scope",
             )
-        if u.role != current[u.id]:
+        if "role" in u.model_fields_set and u.role != current[u.id]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can't change a member's role",
@@ -180,8 +180,8 @@ async def update_members(
 ):
     """Persist edits made in the Members roster grid.
 
-    Accepts the list of rows the client changed and writes them in a single
-    transaction (see ``db.update_users``). Captains, Mentors and the Scouting Lead
+    Accepts the list of rows the client changed, each with its ``id`` and the
+    changed fields, and writes them in a single transaction (see ``db.update_users``). Captains, Mentors and the Scouting Lead
     may edit anyone; Leads only their own subteam's members and alumni, and not
     their role (see :func:`_authorize_edits`).
 
@@ -190,7 +190,8 @@ async def update_members(
     :returns: ``{"ok": True, "updated": <count>}``.
     """
     await _authorize_edits(user, updates)
-    await db.update_users([u.model_dump() for u in updates])
+    # Only what was sent: a field left out keeps its stored value.
+    await db.update_users([u.model_dump(exclude_unset=True) for u in updates])
     # A role change also clears approved_by (see db.update_users); enforce both here at once.
     for u in updates:
         row = await db.get_user(u.id)

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 import {
-    OFFLINE_LOGIN_MS, checkSession, clearOfflineData, hasPendingLogout, lastOnlineAt, loadOfflineSnapshot,
+    OFFLINE_LOGIN_MS, checkSession, clearOfflineData, clearPendingLogout, flushPendingLogout, hasPendingLogout, lastOnlineAt, loadOfflineSnapshot,
     markOnline, pickOfflineKeys, saveOfflineSnapshot, setPendingLogout, updateOfflineSnapshot, withinOfflineWindow,
 } from "./offline"
 
@@ -131,5 +131,31 @@ describe("checkSession", () => {
 describe("the inventory offline", () => {
     it("is among what's saved", () => {
         expect(pickOfflineKeys({ inventory: [1] })).toEqual({ inventory: [1] })
+    })
+})
+
+describe("a sign-out still waiting when someone signs in", () => {
+    it("is dropped, so the check doesn't end the new session", async () => {
+        const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => respond(200, {id: "u1"}))
+        vi.stubGlobal("fetch", fetchMock)
+        setPendingLogout()
+
+        clearPendingLogout()
+        await checkSession(API)
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${API}/auth/me`])
+    })
+
+    it("is sent before a sign-in that leaves the page, and kept if the server fails", async () => {
+        const fetchMock = vi.fn(async () => respond(503))
+        vi.stubGlobal("fetch", fetchMock)
+        setPendingLogout()
+
+        await flushPendingLogout(API)
+        expect(hasPendingLogout()).toBe(true)
+
+        fetchMock.mockImplementation(async () => respond(200))
+        await flushPendingLogout(API)
+        expect(hasPendingLogout()).toBe(false)
     })
 })

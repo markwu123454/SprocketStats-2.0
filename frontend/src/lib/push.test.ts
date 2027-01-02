@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
     getPushState,
     isPushSupported,
+    removeDeviceSubscription,
     subscribeToPush,
     syncPushSubscription,
     unsubscribeFromPush,
@@ -58,7 +59,10 @@ function stubSupported(opts: {
     vi.stubGlobal("Notification", { permission, requestPermission })
     vi.stubGlobal("PushManager", class {})
     vi.stubGlobal("navigator", {
-        serviceWorker: { ready: opts.ready ?? Promise.resolve({ pushManager }) },
+        serviceWorker: {
+            ready: opts.ready ?? Promise.resolve({ pushManager }),
+            getRegistration: async () => ({ pushManager }),
+        },
     })
     vi.stubGlobal("fetch", fetchMock)
 
@@ -214,5 +218,38 @@ describe("which switches a member gets", () => {
         const shown = (view: boolean, participate: boolean) => pushCategoryShown("part_update",
             { role: "member", permissions: { parts: { view }, tasks: { participate } } })
         expect([shown(true, true), shown(true, false), shown(false, true)]).toEqual([true, false, false])
+    })
+})
+
+describe("removeDeviceSubscription (sign-out)", () => {
+    it("drops the subscription on the server and here, without opting the device out", async () => {
+        const subscription = fakeSubscription()
+        const { fetchMock } = stubSupported({ subscription })
+
+        await removeDeviceSubscription(1000)
+
+        expect(fetchMock.mock.calls[0][0]).toMatch(/\/push\/unsubscribe$/)
+        expect(subscription.unsubscribe).toHaveBeenCalled()
+        expect(localStorage.getItem("push-opted-out")).toBeNull()
+    })
+
+    it("still unsubscribes here, and doesn't throw, with no connection", async () => {
+        const subscription = fakeSubscription()
+        const { fetchMock } = stubSupported({ subscription })
+        fetchMock.mockRejectedValue(new TypeError("offline"))
+
+        await expect(removeDeviceSubscription(1000)).resolves.toBeUndefined()
+        expect(subscription.unsubscribe).toHaveBeenCalled()
+    })
+
+    it("doesn't hold up the sign-out when the push service never answers", async () => {
+        const subscription = { ...fakeSubscription(), unsubscribe: () => new Promise<boolean>(() => {}) }
+        stubSupported({ subscription })
+
+        await expect(removeDeviceSubscription(20)).resolves.toBeUndefined()
+    })
+
+    it("does nothing where push isn't supported", async () => {
+        await expect(removeDeviceSubscription(1000)).resolves.toBeUndefined()
     })
 })

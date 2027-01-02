@@ -292,6 +292,8 @@ class CompEventContentPatch(BaseModel):
     itinerary: list[PatchItineraryItem] | None = None
     packing_list: list[PatchPackingCategory] | None = None
     instructions: list[PatchInstruction] | None = None
+    # The lists as the editor last read them, to refuse overwriting newer ones.
+    base: dict[str, list] | None = None
 
     @model_validator(mode="after")
     def _no_duplicate_categories(self) -> "CompEventContentPatch":
@@ -573,7 +575,17 @@ async def get_event_schedule(event_key: str) -> dict | None:
 
 # ── Control panel write path: itinerary / packing_list / instructions ──────
 
-async def update_comp_event_content(event_key: str, fields: dict) -> dict | None:
+class ContentConflict(Exception):
+    """A content list changed after the editor read it."""
+
+
+def content_changed(stored: dict, fields: dict, base: dict | None) -> bool:
+    """Whether a list being written no longer holds what the edit started from
+    (`base`). Without a `base` for it, a list is simply overwritten."""
+    return any((stored[col] or []) != base[col] for col in fields if base and col in base)
+
+
+async def update_comp_event_content(event_key: str, fields: dict, base: dict | None = None) -> dict | None:
     """Apply a partial update to one event's itinerary/packing_list/instructions.
 
     Mirrors `tasks.update_task`'s dynamic-SET-from-whitelist pattern. Never
@@ -589,6 +601,8 @@ async def update_comp_event_content(event_key: str, fields: dict) -> dict | None
     :raises ValueError: If `fields` is empty or names a column outside the
         whitelist -- callers should treat an empty `fields` dict as a no-op
         *before* calling this, not rely on it here.
+    :raises ContentConflict: If `base` is given and no longer matches; nothing
+        is written.
     """
     if not fields:
         raise ValueError("update_comp_event_content requires at least one field to set")
@@ -605,7 +619,17 @@ async def update_comp_event_content(event_key: str, fields: dict) -> dict | None
 
     query = f"UPDATE events e SET {', '.join(set_clauses)} WHERE e.hub_key = ${len(params)} RETURNING {_HUB_COLUMNS}"
     async with db_connection(DB_NAME) as conn:
-        row = await conn.fetchrow(query, *params)
+        async with conn.transaction():
+            # Locked until the write, so two saves can't both pass the check.
+            stored = await conn.fetchrow(
+                "SELECT itinerary, packing_list, instructions FROM events WHERE hub_key = $1 FOR UPDATE",
+                event_key,
+            )
+            if stored is None:
+                return None
+            if content_changed(dict(stored), fields, base):
+                raise ContentConflict()
+            row = await conn.fetchrow(query, *params)
     return dict(row) if row else None
 
 

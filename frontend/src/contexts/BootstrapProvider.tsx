@@ -18,14 +18,16 @@ const EMPTY: Loaded = { cache: {}, savedAt: null, fresh: false }
 
 /**
  * Provides /bootstrap to every page (useBootstrapped). Fetched on app load in
- * parallel with the sign-in check, again when a member signs in later or the
- * app comes back online. Online, the offline subset is saved on the phone, and
+ * parallel with the sign-in check, again when a member signs in later, their
+ * role changes, or the app comes back online. Online, the offline subset is saved on the phone, and
  * kept current with whatever newer values pages fetch afterwards; offline, that
  * saved copy is what pages read (lib/offline.ts).
  */
 export function BootstrapProvider({ children }: { children: ReactNode }) {
     const { user, offline } = useAuth()
     const userId = user?.id ?? null
+    // What /bootstrap returns depends on all three, not only on who it is.
+    const identity = user ? `${user.id}:${user.role}:${user.onboarding_complete}` : null
     const [loaded, setLoaded] = useState<Loaded>(EMPTY)
     const lastLoad = useRef<Promise<boolean> | null>(null)
     // The newest value pages have had per key (see BootstrapLatestContext).
@@ -56,27 +58,29 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
     useEffect(() => { void load() }, [load])
 
     // A member who signs in after the app loaded (the load above was signed
-    // out), or a different member, gets their own bootstrap.
-    const lastUserId = useRef<string | null>(null)
+    // out, or a sign-out emptied it), a different member, or one whose role or
+    // sign-up changed, gets their own bootstrap.
+    const lastIdentity = useRef<string | null>(null)
     useEffect(() => {
-        const previous = lastUserId.current
-        lastUserId.current = userId
-        if (userId === null) {
+        const previous = lastIdentity.current
+        lastIdentity.current = identity
+        if (identity === null) {
             if (previous !== null) {
                 latest.clear()
                 setLoaded(EMPTY)
+                lastLoad.current = null
             }
             return
         }
-        if (offline || userId === previous) return
-        if (previous !== null) {
-            // A different member: nothing the last one's pages fetched applies.
+        if (offline || identity === previous) return
+        if (previous !== null || lastLoad.current === null) {
+            // Nothing pages fetched under the last one applies.
             latest.clear()
             void load()
             return
         }
-        void lastLoad.current?.then(ok => { if (!ok) void load() })
-    }, [userId, offline, load, latest])
+        void lastLoad.current.then(ok => { if (!ok) void load() })
+    }, [identity, offline, load, latest])
 
     // Back online after running on saved info: fetch fresh data.
     const wasOffline = useRef(offline)

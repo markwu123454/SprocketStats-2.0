@@ -304,10 +304,13 @@ async def patch_content(
 ):
     """Edit itinerary/packing_list/instructions one field at a time, without
     touching roster, links, or event_name. Never creates an event."""
-    fields = body.model_dump(exclude_unset=True)
+    fields = body.model_dump(exclude_unset=True, exclude={"base"})
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update")
-    row = await db.update_comp_event_content(event_key, fields)
+    try:
+        row = await db.update_comp_event_content(event_key, fields, body.base)
+    except db.ContentConflict:
+        raise HTTPException(status_code=409, detail="Someone else changed this while you were editing. Cancel to see their version.")
     if row is None:
         raise HTTPException(status_code=404, detail="Event not found")
     return _with_visible_roster(row)

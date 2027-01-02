@@ -206,7 +206,8 @@ export function patchEventSchedule(eventId: number, patch: EventSchedulePatch): 
     return apiFetch<EventEntry>(`/events/schedule/${eventId}`, { method: "PATCH", body: JSON.stringify(patch) })
 }
 
-export function patchEventContent(eventKey: string, patch: EventContentPatch): Promise<EventContent> {
+/** `base`: the lists the change was made from; the server answers 409 if they've moved. */
+export function patchEventContent(eventKey: string, patch: EventContentPatch & { base?: EventContentPatch }): Promise<EventContent> {
     return apiFetch<EventContent>(`/events/${eventKey}/content`, { method: "PATCH", body: JSON.stringify(patch) })
 }
 

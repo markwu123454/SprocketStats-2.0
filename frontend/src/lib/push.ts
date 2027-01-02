@@ -196,6 +196,41 @@ export async function unsubscribeFromPush(): Promise<void> {
     })
 }
 
+/**
+ * Stop this device getting the signed-in member's pushes, for sign-out. Not an
+ * opt-out: the next sign-in here subscribes again (`syncPushSubscription`).
+ * Never throws, and gives up after `timeoutMs` rather than hold up the sign-out.
+ */
+export async function removeDeviceSubscription(timeoutMs: number): Promise<void> {
+    if (!isPushSupported()) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs) })
+    await Promise.race([dropSubscription(AbortSignal.timeout(timeoutMs)), late])
+    clearTimeout(timer)
+}
+
+async function dropSubscription(signal: AbortSignal): Promise<void> {
+    try {
+        const registration = await navigator.serviceWorker.getRegistration()
+        const subscription = await registration?.pushManager.getSubscription()
+        if (!subscription) return
+        // Either one is enough: with no connection the push service reports the
+        // dropped subscription as gone, and the server prunes it then.
+        await Promise.allSettled([
+            fetch(`${API}/push/unsubscribe`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ endpoint: subscription.endpoint }),
+                signal,
+            }),
+            subscription.unsubscribe(),
+        ])
+    } catch {
+        // Signing out carries on regardless.
+    }
+}
+
 /** Automated push categories (mirrors `PUSH_CATEGORIES` in backend/db/push.py). */
 export type PushCategory = "task_assigned" | "meeting_reminder" | "event_reminder" | "meeting_absence" | "low_stock" | "part_update"
 export type PushPreferences = Record<PushCategory, boolean>

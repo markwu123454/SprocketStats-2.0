@@ -30,6 +30,7 @@ from fastapi.testclient import TestClient
 import core.account_state as account_state
 import db
 from core.security import get_current_user
+from db.comp_events import content_changed
 from endpoints.events import require_event_edit
 from endpoints.events import router as events_router
 
@@ -122,12 +123,14 @@ class FakeStore:
             return None
         return any(e.get("user_id") == user_id and not db.is_dismissal(e) for e in row.get("roster") or [])
 
-    async def update_comp_event_content(self, event_key, fields):
+    async def update_comp_event_content(self, event_key, fields, base=None):
         if not fields:
             raise ValueError("update_comp_event_content requires at least one field to set")
         row = self._hub(event_key)
         if row is None:
             return None
+        if content_changed(row, fields, base):
+            raise db.ContentConflict()
         row.update(fields)
         return dict(row)
 
@@ -705,6 +708,29 @@ def test_patch_updates_only_sent_field(app, store):
                                 "role": "attending", "phone": None}]
     assert body["event_name"] == "Keep Me"
     assert body["links"] == {"tba": "https://example.com"}
+
+
+def test_patch_409_when_the_list_moved_since_the_editor_read_it(app, store):
+    mine = {"category": "Mine", "items": ["a"]}
+    theirs = {"category": "Theirs", "items": ["b"]}
+    store.add_event("2026test", packing_list=[theirs])
+    client = _as(app, LEAD)
+
+    stale = client.patch("/events/2026test/content", json={"packing_list": [mine], "base": {"packing_list": []}})
+    assert stale.status_code == 409
+    assert store.events["2026test"]["packing_list"] == [theirs]
+
+    fresh = client.patch("/events/2026test/content",
+                         json={"packing_list": [theirs, mine], "base": {"packing_list": [theirs]}})
+    assert fresh.status_code == 200
+    assert fresh.json()["packing_list"] == [theirs, mine]
+
+
+def test_patch_base_treats_a_never_written_list_as_empty(app, store):
+    store.add_event("2026test", instructions=None)
+    resp = _as(app, LEAD).patch("/events/2026test/content", json={
+        "instructions": [{"heading": "H", "body": "B"}], "base": {"instructions": []}})
+    assert resp.status_code == 200
 
 
 def test_patch_404_unknown_event_and_does_not_create(app, store):

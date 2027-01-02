@@ -40,7 +40,7 @@ def client_as(monkeypatch):
     async def get_user(uid):
         # The row after the write: what PUT /members writes through to the cache.
         latest = next((u for batch in reversed(written) for u in batch if u["id"] == uid), None)
-        return {"id": uid, "role": latest["role"] if latest else USERS[uid], "banned_at": None,
+        return {"id": uid, "role": (latest or {}).get("role", USERS[uid]), "banned_at": None,
                 "approved_by": None, "onboarding_complete": True}
 
     async def assert_active(_user_id):
@@ -131,6 +131,19 @@ def test_member_cannot_edit(client_as):
         assert written == []
     finally:
         del USERS["plain-1"]
+
+
+def test_only_the_sent_fields_are_written(client_as):
+    client, written = client_as("captain-1")
+
+    assert client.put("/members", json=[{"id": "cad-member-1", "name": "New Name"}]).status_code == 200
+
+    assert written[0] == [{"id": "cad-member-1", "name": "New Name"}]
+
+
+def test_lead_can_edit_a_name_without_sending_the_role(client_as):
+    client, _ = client_as("cad-lead-1")
+    assert client.put("/members", json=[{"id": "cad-member-1", "name": "New Name"}]).status_code == 200
 
 
 def test_a_role_change_reaches_this_machines_cache_at_once(client_as):

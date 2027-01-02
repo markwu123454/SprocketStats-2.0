@@ -3,9 +3,10 @@ import {AuthContext} from "./authContext"
 import type {ConnectionProblem, LoginNotice, OnboardedUser, User} from "./authContext"
 import * as React from "react";
 import {clearMemberCodeKey, syncMemberCodeKey} from "@/lib/memberCode"
+import {removeDeviceSubscription} from "@/lib/push"
 import {
-    CHECK_TIMEOUT_MS, RETRY_MS, checkSession, clearOfflineData, lastOnlineAt, markOnline,
-    setPendingLogout, withinOfflineWindow,
+    CHECK_TIMEOUT_MS, RETRY_MS, checkSession, clearOfflineData, clearPendingLogout, flushPendingLogout,
+    lastOnlineAt, markOnline, setPendingLogout, withinOfflineWindow,
 } from "@/lib/offline"
 
 const API = import.meta.env.VITE_BACKEND_URL
@@ -259,7 +260,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         // Popup blocked (e.g. Safari private mode) — fall back to a normal
         // same-tab redirect rather than leaving the button dead.
         if (!popup) {
-            window.location.href = `${API}/auth/login`
+            void flushPendingLogout(API).then(() => { window.location.href = `${API}/auth/login` })
             return
         }
 
@@ -307,8 +308,10 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
             window.clearInterval(poll)
             window.removeEventListener("message", onMessage)
             setSigningIn(false)
-            if (outcome === "success") void fetchUser()
-            else setLoginNotice(outcome === "failed" ? "signInError" : "signInCancelled")
+            if (outcome === "success") {
+                clearPendingLogout()
+                void fetchUser()
+            } else setLoginNotice(outcome === "failed" ? "signInError" : "signInCancelled")
         }
 
         const onMessage = (event: MessageEvent) => {
@@ -327,6 +330,8 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     // server-side sign-out (the session cookie is httpOnly) goes out with the
     // next check that gets through.
     const logout = useCallback(async () => {
+        // While the session can still say whose subscription this is.
+        await removeDeviceSubscription(CHECK_TIMEOUT_MS)
         const controller = new AbortController()
         const timer = window.setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS)
         const done = await fetch(`${API}/auth/logout`, {method: "POST", credentials: "include", signal: controller.signal})

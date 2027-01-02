@@ -1,4 +1,4 @@
-import {addPlugins, cleanupOutdatedCaches, precacheAndRoute} from "workbox-precaching";
+import {addPlugins, cleanupOutdatedCaches, matchPrecache, precacheAndRoute} from "workbox-precaching";
 import {clientsClaim} from "workbox-core";
 import {registerRoute} from "workbox-routing";
 import {NetworkFirst, StaleWhileRevalidate} from "workbox-strategies";
@@ -49,9 +49,16 @@ registerRoute(
         !isDrawingDownload(url),
     new NetworkFirst({
         cacheName: "html-cache",
-        // The page is the same whatever follows the "?", so a notification's
-        // link to one task or part opens offline too.
-        plugins: [{cacheKeyWillBeUsed: async ({request}) => request.url.replace(/[?#].*$/, "")}],
+        // A dead connection can hang rather than fail.
+        networkTimeoutSeconds: 3,
+        plugins: [{
+            // The page is the same whatever follows the "?", so a notification's
+            // link to one task or part opens offline too.
+            cacheKeyWillBeUsed: async ({request}) => request.url.replace(/[?#].*$/, ""),
+            // Pages reached inside the app were never fetched, so have no copy.
+            // Every route is the same document: use the precached one.
+            cachedResponseWillBeUsed: async ({cachedResponse}) => cachedResponse || matchPrecache("/index.html"),
+        }],
     })
 );
 

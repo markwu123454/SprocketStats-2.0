@@ -15,8 +15,12 @@ async def upsert_user(user_info: dict) -> asyncpg.Record:
                 VALUES ($1, $2, $3, $4, $5, now())
                 ON CONFLICT (id) DO UPDATE
                     SET email      = EXCLUDED.email,
-                        name       = EXCLUDED.name,
-                        given_name = EXCLUDED.given_name,
+                        -- The name of someone who finished sign-up is the roster's
+                        -- to correct. Never NULL over a stored one: they require it.
+                        name       = CASE WHEN users.onboarding_complete
+                                          THEN COALESCE(users.name, EXCLUDED.name)
+                                          ELSE COALESCE(EXCLUDED.name, users.name) END,
+                        given_name = COALESCE(EXCLUDED.given_name, users.given_name),
                         picture    = EXCLUDED.picture,
                         last_login = now()
                 RETURNING *
@@ -238,43 +242,43 @@ async def list_all_users() -> list[asyncpg.Record]:
             raise HTTPException(status_code=500, detail="Failed to fetch users")
 
 
+_EDITABLE_PROFILE_COLUMNS = ("name", "display_name", "role", "grade", "team_year")
+
+
 async def update_users(updates: list[dict]) -> None:
     """Bulk-update the editable profile fields for multiple users.
 
-    Writes ``name``, ``display_name``, ``role``, ``grade`` and ``team_year`` for
-    each ``{"id", ...}`` entry. All rows are updated in a single transaction, so a
-    failure on any row (e.g. a DB constraint) rolls back the whole batch and
-    nothing is partially saved. Email is intentionally not updatable here -- it's
-    the OAuth identity and the roster edit surface must not change it.
+    Each ``{"id", ...}`` entry writes only the ``name``, ``display_name``,
+    ``role``, ``grade`` and ``team_year`` keys it has, so a save can't undo what
+    someone else changed in the meantime. All rows are updated in a single
+    transaction, so a failure on any row (e.g. a DB constraint) rolls back the
+    whole batch and nothing is partially saved. Email is intentionally not
+    updatable here -- it's the OAuth identity and the roster edit surface must
+    not change it.
 
     Changing ``role`` clears any existing ``approved_by``: an approval vouches for
     a specific self-selected role, so a role change invalidates it and it must be
     re-approved.
 
-    :param updates: One dict per user, each with an ``id`` plus the editable
-        fields to set (missing fields are written as ``NULL``).
+    :param updates: One dict per user, each with an ``id`` plus the fields to set.
     """
     if not updates:
         return
     async with db_connection(DB_NAME) as conn:
         try:
             async with conn.transaction():
-                await conn.executemany(
-                    """
-                    UPDATE users
-                    SET name         = $2,
-                        display_name = $3,
-                        role         = $4,
-                        grade        = $5,
-                        team_year    = $6,
-                        approved_by  = CASE WHEN role IS DISTINCT FROM $4 THEN NULL ELSE approved_by END
-                    WHERE id = $1
-                    """,
-                    [
-                        (u["id"], u.get("name"), u.get("display_name"), u.get("role"), u.get("grade"), u.get("team_year"))
-                        for u in updates
-                    ],
-                )
+                for u in updates:
+                    columns = [c for c in _EDITABLE_PROFILE_COLUMNS if c in u]
+                    if not columns:
+                        continue
+                    sets = [f"{c} = ${i}" for i, c in enumerate(columns, 2)]
+                    if "role" in columns:
+                        n = columns.index("role") + 2
+                        sets.append(f"approved_by = CASE WHEN role IS DISTINCT FROM ${n} THEN NULL ELSE approved_by END")
+                    await conn.execute(
+                        f"UPDATE users SET {', '.join(sets)} WHERE id = $1",
+                        u["id"], *(u[c] for c in columns),
+                    )
         except Exception as e:
             logger.error("update_users failed: %s", e)
             raise HTTPException(status_code=500, detail="Failed to update users")

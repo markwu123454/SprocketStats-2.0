@@ -74,6 +74,25 @@ export function replaceDay(all: ItineraryItem[], day: string, newItems: Itinerar
     return sortItinerary([...others, ...newItems])
 }
 
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Add (`original` null), replace, or remove (`next` null) one entry of a list
+ *  that others may have changed since it was read. Entries are found by what
+ *  they held, not by position. `null` means the edit no longer applies: the
+ *  entry is gone or different, or `nameOf` says `next` would duplicate one. */
+export function editEntry<T>(list: T[], original: T | null, next: T | null, nameOf?: (entry: T) => string): T[] | null {
+    const at = original === null ? -1 : list.findIndex(entry => sameContent(entry, original))
+    if (original !== null && at < 0) return null
+    if (next !== null && nameOf && list.some((entry, i) => i !== at && nameOf(entry) === nameOf(next))) return null
+    if (original === null) return next === null ? list : [...list, next]
+    return next === null ? list.filter((_, i) => i !== at) : list.map((entry, i) => (i === at ? next : entry))
+}
+
+/** `replaceDay`, or `null` if that day no longer holds `original` (empty for a new day). */
+export function editDay(all: ItineraryItem[], day: string, original: ItineraryItem[], next: ItineraryItem[]): ItineraryItem[] | null {
+    return sameContent(all.filter(item => dayKey(item.dt) === day), original) ? replaceDay(all, day, next) : null
+}
+
 /** Trim and drop blank strings — used for packing-list items, where a
  *  leftover blank row from "Add item" should just disappear rather than
  *  being treated as a validation error. */

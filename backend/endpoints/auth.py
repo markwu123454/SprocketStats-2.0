@@ -5,7 +5,7 @@ import os
 
 # noinspection PyUnresolvedReferences
 from authlib.integrations.starlette_client import OAuth
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, field_validator, model_validator
 
@@ -129,8 +129,12 @@ async def logout(_: dict = Depends(get_current_user)):
     return response
 
 
+# Claims someone else can change (the Members page), so /me reads them from the row.
+_PROFILE_FIELDS = ("name", "display_name", "grade", "team_year")
+
+
 @router.get("/me")
-async def me(user: dict = Depends(get_current_user)):
+async def me(response: Response, user: dict = Depends(get_current_user)):
     """Return the current user's profile plus their resolved role policy.
 
     ``permissions`` is the full policy object for the user's role (access
@@ -160,6 +164,12 @@ async def me(user: dict = Depends(get_current_user)):
         db.get_pending_notifications_for_user(user["sub"], user.get("role")),
         db.get_user(user["sub"]),
     )
+
+    # Other endpoints read these from the cookie, so reissue it when they moved.
+    changed = {f: row.get(f) for f in _PROFILE_FIELDS if row and f in row.keys() and row.get(f) != user.get(f)}
+    if changed:
+        user = {**user, **changed}
+        set_auth_cookie(response, issue_jwt({**user, "id": user["sub"]}))
 
     return {
         "id": user["sub"],

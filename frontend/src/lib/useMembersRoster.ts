@@ -157,20 +157,18 @@ export function useMembersRoster() {
             name: member.name, display_name: member.display_name, role: member.role,
             grade: member.grade, team_year: member.team_year, approved_by: member.approved_by,
         }
+        // Send only what was edited: this copy of the row may be old, and a
+        // field left out keeps whatever someone else has saved since.
+        const changed = Object.fromEntries((Object.keys(patch) as (keyof ProfilePatch)[])
+            .filter(k => norm(next[k]) !== norm(member[k]))
+            .map(k => [k, norm(next[k])]))
+        if (Object.keys(changed).length === 0) return true
         patchRow(member.id, { ...patch, ...(roleChanged ? { approved_by: null } : {}) })
         try {
-            // The endpoint writes every profile field (a missing one becomes NULL), so send them all.
             await send(`${API}/members`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify([{
-                    id: member.id,
-                    name: norm(next.name),
-                    display_name: norm(next.display_name),
-                    role: next.role,
-                    grade: norm(next.grade),
-                    team_year: norm(next.team_year),
-                }]),
+                body: JSON.stringify([{ id: member.id, ...changed }]),
             }, `Couldn't save ${nameOf(next)}`)
         } catch (e) {
             patchRow(member.id, before)
