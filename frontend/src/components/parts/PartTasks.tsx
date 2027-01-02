@@ -110,7 +110,10 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
     const latestPart = useRef(part)
     useEffect(() => { latestPart.current = part })
 
-    const [picking, setPicking] = useState(false)
+    // Non-null while the picker is open: the tasks the part was on already, which it leaves out.
+    const [picking, setPicking] = useState<Set<string> | null>(null)
+    // One link at a time, so the part's count never goes backwards.
+    const queue = useRef<Promise<unknown>>(Promise.resolve())
     // Moves when a picker opens or closes, so a save knows whether its own is still there.
     const opening = useRef(0)
     useEffect(() => () => { opening.current += 1 }, [])
@@ -120,15 +123,12 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
     const { section, addButton, removing: removingRow } = useRemovalFocus(linked)
 
     const onPart = new Set(rows?.map(t => t.id))
-    const offered = tasks?.filter(t => !onPart.has(t.id)) ?? null
 
-    // One request per task, so one that's refused doesn't take the others with it.
-    async function add(chosen: Task[]): Promise<string | null> {
+    function add(task: Task): Promise<string | null> {
         board.setActionError(null)
         const picker = opening.current
-        const missed: string[] = []
-        let reason = ""
-        for (const task of chosen) {
+        const run = queue.current.then(async () => {
+            let problem: string | null = null
             try {
                 const parts = await linkTaskParts(task.id, [part.id])
                 const updated = parts.find(p => p.id === part.id)
@@ -136,17 +136,17 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                 patch(task.id, t => ({ ...t, uses_parts: true, part_count: parts.length, parts_made_count: parts.filter(isPartDone).length }))
                 setLinked(prev => [...(prev ?? []).filter(t => t.id !== task.id), { id: task.id, title: task.title, status: task.status }])
             } catch (err) {
-                missed.push(task.title)
-                reason ||= failMessage(err, "")
+                const reason = failMessage(err, "")
+                problem = `Couldn't link ${task.title}.${reason && ` ${reason}`}`
+                // The picker says so itself, unless it was closed while this was on the way.
+                if (opening.current !== picker) board.setActionError(problem)
+                void load()
             }
-        }
-        setAttempt(n => n + 1)
-        if (missed.length === 0) return null
-        const message = `Couldn't link ${missed.join(", ")}.${reason && ` ${reason}`}`
-        // The picker says so itself, unless it was closed while this was on the way.
-        if (opening.current !== picker) board.setActionError(message)
-        void load()
-        return message
+            setAttempt(n => n + 1)
+            return problem
+        })
+        queue.current = run
+        return run
     }
 
     async function remove(task: LinkedTask, index: number, button: HTMLElement) {
@@ -212,7 +212,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                     {/* Not until the list is in: the picker leaves out what the part is already on. */}
                     {canAdd && rows !== null && (
                         <button ref={addButton} type="button"
-                            onClick={() => { opening.current += 1; setPicking(true); void load() }}
+                            onClick={() => { opening.current += 1; setPicking(onPart); void load() }}
                             className={`${compactButtonClass} self-start mt-2 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
                             <Plus size={14} aria-hidden="true" />Link task
                         </button>
@@ -220,9 +220,9 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                 </div>
             )}
             {picking && (
-                <TaskPicker tasks={offered} loadError={tasksFailed} onRetry={() => void load()} onConfirm={add}
+                <TaskPicker tasks={tasks?.filter(t => !picking.has(t.id)) ?? null} linked={onPart} loadError={tasksFailed} onRetry={() => void load()} onLink={add}
                     emptyTitle={tasks?.length ? "No other tasks" : "No tasks yet"}
-                    onClose={() => { opening.current += 1; setPicking(false) }} />
+                    onClose={() => { opening.current += 1; setPicking(null) }} />
             )}
         </>
     )

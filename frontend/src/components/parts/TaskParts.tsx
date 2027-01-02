@@ -4,14 +4,19 @@ import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
 import { StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
-import PartPicker from "@/components/parts/PartPicker"
+import PartSearch from "@/components/parts/PartSearch"
+import StepButton from "@/components/parts/StepButton"
 import type { OnboardedUser } from "@/contexts/authContext"
-import { fetchTaskParts, isPartDone, linkTaskParts, madeCount, partLine, unlinkTaskPart, type Part } from "@/lib/partsApi"
+import { createPart, fetchTaskParts, isPartDone, linkTaskParts, madeCount, partLine, progressPart, unlinkTaskPart, type Part } from "@/lib/partsApi"
+import { subsystemFrom } from "@/lib/partSubsystem"
 import { can } from "@/lib/permissions"
-import type { Task } from "@/lib/tasksApi"
-import { failMessage } from "@/lib/taskFormat"
+import { confirmReview } from "@/lib/reviewGuard"
+import { updateTask, type Task } from "@/lib/tasksApi"
+import { Explained, failMessage } from "@/lib/taskFormat"
+import { useKeepFocus } from "@/lib/useKeepFocus"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { useRemovalFocus } from "@/lib/useRemovalFocus"
+import { useStepUndo } from "@/lib/useStepUndo"
 import type { TaskBoard } from "@/lib/useTaskBoard"
 import { compactButtonClass, focusRing, typeH2, waitingClass } from "@/lib/uiClasses"
 
@@ -22,13 +27,20 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     const [failed, setFailed] = useState(false)
     const [attempt, setAttempt] = useState(0)
     const [openId, setOpenId] = useState<string | null>(null)
-    const [picking, setPicking] = useState(false)
+    const [adding, setAdding] = useState(false)
+    // Parts made here, which the part board may not list yet.
+    const [madeHere, setMadeHere] = useState<Part[]>([])
+    const [marking, setMarking] = useState(false)
+    const markingNow = useRef(false)
     const [busy, setBusy] = useState(false)
-    // Moves when a picker opens or closes, so a save knows whether its own is still there.
-    const opening = useRef(0)
-    useEffect(() => () => { opening.current += 1 }, [])
+    // One link at a time: two answers out of order could drop a part.
+    const queue = useRef<Promise<unknown>>(Promise.resolve())
     const unlinking = useRef(false)
     const { section, addButton, removing } = useRemovalFocus(rows)
+    const keepFocus = useKeepFocus(section, () => addButton.current)
+    // The part board as it is now, for an answer that lands after a later render.
+    const boardNow = useRef(partBoard)
+    useEffect(() => { boardNow.current = partBoard })
     // Counts this device's own links and unlinks: an answer asked for before one is out of date.
     const version = useRef(0)
 
@@ -39,6 +51,14 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     }
     const shown = rows?.map(newest).filter(p => !p.archived_at) ?? null
     const openRow = openId ? rows?.find(p => p.id === openId) : undefined
+    // Once the part board lists one made here, its list decides from then on.
+    useEffect(() => {
+        setMadeHere(prev => {
+            const rest = prev.filter(p => !partBoard.parts.some(x => x.id === p.id))
+            return rest.length === prev.length ? prev : rest
+        })
+    }, [partBoard.parts, madeHere])
+
     // Archiving takes it off the list, but its details stay open so it can be restored.
     const openPart = openRow ? newest(openRow) : (openId && partBoard.find(openId)) || null
     const openArchived = openPart ? !!openPart.archived_at : null
@@ -68,6 +88,11 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         // The same part may be on other tasks.
         void board.refreshTasksSilently()
     }
+    // A step on a row: these details may be closed before it lands, so the effect below can't be relied on.
+    const steps = useStepUndo(partBoard, after => {
+        listed.current = listed.current?.map(p => p.id === after.id ? after : p) ?? null
+        if (listed.current) recount(listed.current)
+    })
 
     // The task's own counts follow the list, so its card and the review warning are right at once.
     const total = shown?.length
@@ -79,6 +104,14 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [total, made])
 
+    // A step on a row that failed says so where the task's other errors do.
+    const partError = partBoard.actionError
+    useEffect(() => {
+        if (!partError || openPart) return
+        board.setActionError(partError)
+        partBoard.setActionError(null)
+    }, [partError, openPart, board, partBoard])
+
     // Any task, whoever made it or is on it.
     const canLink = !offline && can(user.permissions, "tasks.participate") && can(user.permissions, "parts.view")
     const summary = offline
@@ -87,17 +120,68 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     const pending = !offline && count > 0 && !total && (rows === null || rows.length === 0)
     if (!canLink && !summary && !pending && !openPart) return null
 
-    async function link(parts: Part[]) {
-        const picker = opening.current
-        const list = await linkTaskParts(task.id, parts.map(p => p.id)).catch((err: unknown) => {
-            // The picker says so itself, unless it was closed while this was on the way.
-            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't link the parts."))
-            throw err
+    function link(part: Part): Promise<void> {
+        const run = queue.current.then(async () => {
+            const list = await linkTaskParts(task.id, [part.id])
+            version.current++
+            // A late answer must not put an older copy over a step taken since.
+            list.forEach(p => {
+                const held = boardNow.current.find(p.id)
+                if (!held || held.updated_at <= p.updated_at) boardNow.current.applyPart(p)
+            })
+            setRows(list)
+            recount(list)
         })
-        version.current++
-        list.forEach(partBoard.applyPart)
-        setRows(list)
-        recount(list)
+        queue.current = run.catch(() => undefined)
+        return run
+    }
+
+    async function create(name: string) {
+        const part = await createPart({ name, ...subsystemFrom(task.area) }).catch((err: unknown) => {
+            throw new Explained(failMessage(err, `Couldn't make "${name}".`))
+        })
+        partBoard.applyPart(part)
+        setMadeHere(prev => [...prev, part])
+        // It's in the list now, so choosing it again links this one and makes no other.
+        await link(part).catch(() => { throw new Explained(`Made "${name}", but couldn't link it. Choose it again to link it.`) })
+    }
+
+    async function markAllReady(parts: Part[]) {
+        if (markingNow.current) return
+        markingNow.current = true
+        setMarking(true)
+        board.setActionError(null)
+        const missed: string[] = []
+        const movedOn: Part[] = []
+        for (const part of parts) {
+            // Its own button is already on the way.
+            if (steps.saving(part.id)) continue
+            try {
+                partBoard.applyPart(await progressPart(part.id, "design", { stage: "ready" }))
+            } catch (err) {
+                if ((err as { status?: number }).status === 409) movedOn.push(part)
+                else missed.push(part.name)
+            }
+        }
+        if (movedOn.length) {
+            // Someone got there first: only a part still in design has failed.
+            const now = await fetchTaskParts(task.id).catch(() => null)
+            missed.push(...movedOn.filter(p => (now?.find(x => x.id === p.id)?.stage ?? "design") === "design").map(p => p.name))
+        }
+        if (missed.length) board.setActionError(`Couldn't mark ${missed.join(", ")} ready.`)
+        if (missed.length || movedOn.length) {
+            void partBoard.refreshSilently()
+            version.current++
+            setAttempt(n => n + 1)
+        }
+        markingNow.current = false
+        setMarking(false)
+    }
+
+    const closeSearch = () => {
+        setAdding(false)
+        // Once the button is back.
+        setTimeout(() => addButton.current?.focus(), 0)
     }
 
     async function unlink(part: Part, index: number, button: HTMLElement) {
@@ -122,8 +206,12 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         setBusy(false)
     }
 
+    const inDesign = partBoard.canEdit ? shown?.filter(p => p.stage === "design") ?? [] : []
+    const allMade = !offline && !!total && made === total && (task.status === "todo" || task.status === "doing")
+        && !board.readOnly && board.canChangeStatus(task)
+
     return (
-        <div ref={section} className="border-t theme-border pt-4 flex flex-col gap-2">
+        <div ref={section} {...keepFocus} className="border-t theme-border pt-4 flex flex-col gap-2">
             <div className="flex items-baseline justify-between gap-3">
                 <span className={`${typeH2} theme-subtext-color`}>Parts</span>
                 {summary && <span className="text-xs theme-subtext-color whitespace-nowrap">{summary}</span>}
@@ -134,12 +222,16 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                         const line = partLine(p)
                         const progress = madeCount(p)
                         return (
-                            <li key={p.id} className="flex items-center gap-1">
+                            <li key={p.id} data-part-id={p.id} className="relative flex items-start gap-1">
                                 <button type="button" onClick={() => setOpenId(p.id)}
                                     className={`flex-1 min-w-0 min-h-12 py-2 -ml-2 px-2 ${canLink ? "" : "-mr-2"} flex flex-col items-start gap-1 rounded-lg text-left cursor-pointer hover:bg-(--ag-grid-hover-bg) ${focusRing}`}>
-                                    <span className="max-w-full text-sm font-semibold leading-snug break-words theme-h1-color">{p.name}</span>
-                                    {line && <span className="max-w-full text-xs theme-subtext-color break-words">{line}</span>}
-                                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    {/* Tall enough to keep the step clear of the buttons beside it. */}
+                                    <span className={`max-w-full flex flex-col gap-1 ${steps.any ? "min-h-9" : ""}`}>
+                                        <span className="text-sm font-semibold leading-snug break-words theme-h1-color">{p.name}</span>
+                                        {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
+                                    </span>
+                                    {/* The count beside the badge, under it where the step leaves no room. */}
+                                    <span className={`flex flex-wrap items-center gap-x-2 ${steps.any ? `content-center gap-y-0.5 min-h-11 ${canLink ? "pr-24" : "pr-32"}` : "gap-y-1"}`}>
                                         <StageBadge stage={p.stage} />
                                         {progress && <span className="text-xs theme-subtext-color whitespace-nowrap">{progress}</span>}
                                     </span>
@@ -150,6 +242,8 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                         <Unlink size={16} aria-hidden="true" />
                                     </Button>
                                 )}
+                                {/* Over the row, beside the stage; never inside the row's button. */}
+                                <div className="absolute right-0 bottom-2 h-11 flex items-center"><StepButton part={p} steps={steps} /></div>
                             </li>
                         )
                     })}
@@ -162,14 +256,35 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             ) : (
                 <div role="status" aria-label="Loading parts"><Skeleton className="h-12 w-full" /></div>
             ))}
-            {/* Not until the list is in: the picker leaves out what's already on the task. */}
-            {canLink && !pending && (
-                <button ref={addButton} type="button" onClick={() => { opening.current += 1; setPicking(true) }}
-                    className={`${compactButtonClass} self-start mt-1 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                    <Plus size={14} aria-hidden="true" />Link part
-                </button>
+            {allMade && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                    <span className="text-sm font-semibold theme-text-contrast">All parts made</span>
+                    <Button onClick={async () => { if (await confirmReview({ part_count: total!, parts_made_count: made! })) void board.runAction(() => updateTask(task.id, { status: "review" })) }}>
+                        Send to review
+                    </Button>
+                </div>
             )}
-            {picking && <PartPicker board={partBoard} exclude={shown?.map(p => p.id)} onConfirm={link} onClose={() => { opening.current += 1; setPicking(false) }} />}
+            {/* Not until the list is in: the field leaves out what's already on the task. */}
+            {canLink && !pending && (adding ? (
+                <PartSearch board={partBoard} chosen={shown ?? []} extra={madeHere} onPick={link}
+                    onCreate={partBoard.canEdit ? create : undefined} onDone={closeSearch} onFailed={board.setActionError} />
+            ) : null)}
+            {!pending && ((canLink && !adding) || inDesign.length > 1) && (
+                <div className="flex flex-wrap gap-x-2 gap-y-3 mt-1">
+                    {canLink && !adding && (
+                        <button ref={addButton} type="button" onClick={() => setAdding(true)}
+                            className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
+                            <Plus size={14} aria-hidden="true" />Link part
+                        </button>
+                    )}
+                    {inDesign.length > 1 && (
+                        <button type="button" aria-disabled={marking} onClick={() => void markAllReady(inDesign)}
+                            className={`${compactButtonClass} ${waitingClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
+                            Mark all ready
+                        </button>
+                    )}
+                </div>
+            )}
             {openPart && <PartSheet part={openPart} board={partBoard} hideTasks onClose={() => setOpenId(null)} />}
         </div>
     )

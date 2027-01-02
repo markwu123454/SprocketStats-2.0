@@ -89,12 +89,13 @@ const type = async (el: HTMLInputElement, value: string) => {
     })
 }
 const labelled = (text: string) => [...document.querySelectorAll("label")].find(l => l.textContent === text)?.control as HTMLInputElement
-const tick = async (name: string) => {
-    const row = [...document.querySelectorAll("label")].find(l => l.textContent?.startsWith(name))!
-    await act(async () => row.querySelector("input")!.click())
+/** The field that links parts. */
+const field = () => labelled("Link part")
+const choices = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Matching parts"] [role=option]')]
+const choose = async (typed: string, choice = typed) => {
+    await type(field(), typed)
+    await act(async () => choices().find(o => o.textContent?.startsWith(choice))!.click())
 }
-/** Sheets close after their exit animation. */
-const settle = async () => { await act(async () => new Promise(r => setTimeout(r, 250))) }
 
 const ALL = { parts: { view: true, edit: true, make: true, release: true }, tasks: { view: true, participate: true } }
 
@@ -114,27 +115,19 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove() })
 
 describe("parts on a new task", () => {
-    it("sends several chosen parts as part_ids, and makes no task when a part is created on the way", async () => {
-        const made = part({ id: "p3", name: "Spacer", stage: "design" })
-        mocks.createPart.mockResolvedValue(made)
+    it("sends chosen parts as part_ids, making a new name only when the task is saved", async () => {
+        mocks.createPart.mockResolvedValue(part({ id: "p3", name: "Spacer", stage: "design" }))
         mocks.createTask.mockResolvedValue(task())
         await form(makeBoard())
         await type(labelled("Task"), "Build it")
         await flipParts()
-        await click("Link part")
-        await tick("Gearbox plate")
-        await tick("Pivot shaft")
-        await type(document.querySelector<HTMLInputElement>('[aria-label="Search parts"]')!, "Spacer")
-        await click("Create part")
-        expect(labelled("Name").value).toBe("Spacer")
-        await click("Create part")
-        await settle()
-        expect(mocks.createPart).toHaveBeenCalledTimes(1)
-        // The new part's form must not submit the task it was opened from.
+        await choose("Gearbox", "Gearbox plate")
+        await choose("Pivot", "Pivot shaft")
+        await choose("Spacer", 'Create "Spacer"')
+        expect(mocks.createPart).not.toHaveBeenCalled()
         expect(mocks.createTask).not.toHaveBeenCalled()
-        await click("Link 3 parts")
-        await settle()
         await click("Create task")
+        expect(mocks.createPart.mock.calls).toEqual([[{ name: "Spacer" }]])
         expect(mocks.createTask.mock.calls[0][0].part_ids).toEqual(["p1", "p2", "p3"])
     })
 
@@ -150,29 +143,26 @@ describe("parts on a new task", () => {
         mocks.perms = { parts: { view: true } }
         await form(makeBoard())
         await flipParts()
-        await click("Link part")
-        expect(find("Create part")).toHaveLength(0)
+        await type(field(), "Spacer")
+        expect(choices()).toHaveLength(0)
         act(() => root.unmount())
         root = createRoot(host)
         mocks.perms = {}
         await form(makeBoard())
         expect(partsSwitch()).toBeUndefined()
-        expect(find("Link part")).toHaveLength(0)
+        expect(field()).toBeUndefined()
     })
 
     it("keeps focus in the form when a chosen part is unlinked", async () => {
         await form(makeBoard())
         await flipParts()
-        await click("Link part")
-        await tick("Gearbox plate")
-        await tick("Pivot shaft")
-        await click("Link 2 parts")
-        await settle()
+        await choose("Gearbox", "Gearbox plate")
+        await choose("Pivot", "Pivot shaft")
         button("Unlink Gearbox plate").focus()
         await click("Unlink Gearbox plate")
         expect(document.activeElement).toBe(button("Unlink Pivot shaft"))
         await click("Unlink Pivot shaft")
-        expect(document.activeElement).toBe(button("Link part"))
+        expect(document.activeElement).toBe(field())
     })
 
     it("lets Tab pass the area suggestions", async () => {
@@ -186,12 +176,12 @@ describe("parts on a new task", () => {
         await form(makeBoard())
         await type(labelled("Task"), "Build it")
         expect(partsSwitch()!.getAttribute("aria-checked")).toBe("false")
-        expect(find("Link part")).toHaveLength(0)
+        expect(field()).toBeUndefined()
         await click("Create task")
         expect(mocks.createTask.mock.calls[0][0]).not.toHaveProperty("uses_parts")
 
         await flipParts()
-        expect(find("Link part")).toHaveLength(1)
+        expect(field()).toBeDefined()
         await click("Create task")
         expect(mocks.createTask.mock.calls[1][0].uses_parts).toBe(true)
         expect(mocks.createTask.mock.calls[1][0]).not.toHaveProperty("part_ids")
@@ -207,10 +197,7 @@ describe("parts on a new task", () => {
         expect(mocks.confirmDialog).toHaveBeenCalledTimes(1)
         expect(onClose).not.toHaveBeenCalled()
 
-        await click("Link part")
-        await tick("Gearbox plate")
-        await click("Link 1 part")
-        await settle()
+        await choose("Gearbox", "Gearbox plate")
         expect(find("Unlink Gearbox plate")).toHaveLength(1)
         await flipParts()
         await flipParts()
@@ -282,31 +269,29 @@ describe("a task's parts", () => {
         const board = makeBoard()
         await detail(task({ part_count: 1, parts_made_count: 1 }), board)
         await click("Link part")
-        expect([...document.querySelectorAll("label")].some(l => l.textContent?.startsWith("Pivot shaft"))).toBe(false)
-        await tick("Gearbox plate")
-        await click("Link 1 part")
-        await settle()
+        await type(field(), "Pivot")
+        expect(choices().map(o => o.textContent)).toEqual(['Create "Pivot"'])
+        await choose("Gearbox", "Gearbox plate")
         expect(mocks.linkTaskParts).toHaveBeenCalledWith("t1", ["p1"])
         expect(board.applyPartCounts).toHaveBeenLastCalledWith("t1", [shaft, plate])
         expect(document.body.textContent).toContain("1 of 2 made")
     })
 
-    it("says why parts weren't added, in the picker or on the task if it was closed", async () => {
+    it("says why parts weren't added, in the field or on the task if it was closed", async () => {
         const failure = () => Object.assign(new Error("That part is archived"), { status: 409 })
         mocks.linkTaskParts.mockRejectedValueOnce(failure())
         const board = makeBoard()
         await detail(task(), board)
         await click("Link part")
-        await tick("Gearbox plate")
-        await click("Link 1 part")
+        await choose("Gearbox", "Gearbox plate")
         expect(document.querySelector("[role=alert]")?.textContent).toContain("That part is archived")
+        expect(field().value).toBe("Gearbox")
         expect(board.setActionError).not.toHaveBeenCalled()
 
         let fail!: (e: Error) => void
         mocks.linkTaskParts.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
-        await click("Link 1 part")
-        await click("Close")
-        await settle()
+        await choose("Gearbox", "Gearbox plate")
+        await click("Done")
         await act(async () => fail(failure()))
         expect(board.setActionError).toHaveBeenCalledWith("That part is archived")
     })
