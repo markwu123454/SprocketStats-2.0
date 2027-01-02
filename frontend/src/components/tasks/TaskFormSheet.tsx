@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
-import { AlertCircle, Plus, X } from "lucide-react"
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from "react"
+import { AlertCircle, X } from "lucide-react"
 import Dropdown from "@/components/ui/Dropdown"
 import Button from "@/components/ui/Button"
 import DatePicker from "@/components/ui/DatePicker"
@@ -8,11 +8,12 @@ import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
 import Toggle from "@/components/ui/Toggle"
 import AreaInput from "@/components/tasks/AreaInput"
-import PartPicker, { MAX_PARTS } from "@/components/parts/PartPicker"
+import PartSearch, { MAX_PARTS, type Pending } from "@/components/parts/PartSearch"
 import { useOnboardedUser } from "@/contexts/authContext"
-import { partLine, type Part } from "@/lib/partsApi"
+import { createPart, partLine, type Part } from "@/lib/partsApi"
+import { subsystemFrom } from "@/lib/partSubsystem"
 import { can } from "@/lib/permissions"
-import { usePartBoard } from "@/lib/usePartBoard"
+import { usePartBoard, type PartBoard } from "@/lib/usePartBoard"
 import { useDiscardGuard, useIsDirty } from "@/lib/useDiscardGuard"
 import { useRemovalFocus } from "@/lib/useRemovalFocus"
 import { BUCKET_OPTIONS } from "@/lib/taskBuckets"
@@ -21,12 +22,15 @@ import {
     type CreateTaskInput, type Person, type Task, type TaskPriority, type UpdateTaskInput,
 } from "@/lib/tasksApi"
 import {
-    DANGER_RED, failMessage, priorityChoices, tint, assigneeOptions, areaSuggestions,
+    DANGER_RED, Explained, failMessage, priorityChoices, tint, assigneeOptions, areaSuggestions,
 } from "@/lib/taskFormat"
 import type { TaskBoard } from "@/lib/useTaskBoard"
 import { fieldErrorClass, fieldLabelClass, focusRing, inputClass } from "@/lib/uiClasses"
 
 // ── New / Edit task sheet ────────────────────────────────────────────────
+
+/** A part chosen for a new task: one that exists, or a name to make when the task is saved. */
+type Chosen = Part | { id: string; name: string; toMake: true }
 
 export interface TaskFormSheetProps {
     mode: "create" | "edit"
@@ -65,9 +69,12 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
     const startedWithParts = !!task && (task.uses_parts || task.part_count > 0)
     const [wantsParts, setWantsParts] = useState(startedWithParts)
     const usesParts = hasLinks || wantsParts
-    const [parts, setParts] = useState<Part[]>([])
-    const [picking, setPicking] = useState(false)
-    const { section, addButton, removing } = useRemovalFocus(parts)
+    const [parts, setParts] = useState<Chosen[]>([])
+    const partBoard = useRef<PartBoard | null>(null)
+    const typed = useRef(0)
+    // Takes a name typed and not yet entered, on save.
+    const commitTyped = useRef<() => Pending>(null)
+    const { section, addButton: partField, removing } = useRemovalFocus<HTMLInputElement>(parts)
     const [submitting, setSubmitting] = useState(false)
     // Checked on Save and on leaving an edited field, never per keystroke; gone as soon as there's a title.
     const [titleChecked, setTitleChecked] = useState(false)
@@ -86,6 +93,17 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
             titleRef.current?.focus()
             return
         }
+        let picked = parts
+        const pending = mode === "create" ? commitTyped.current?.() : null
+        if (pending && "problem" in pending) {
+            setSaveError(pending.problem)
+            partField.current?.focus()
+            return
+        }
+        if (pending) {
+            picked = [...parts, "part" in pending ? pending.part : newName(pending.name)]
+            setParts(picked)
+        }
         setSubmitting(true)
         setSaveError(null)
         try {
@@ -95,7 +113,20 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
                 }
                 if (board.canAssign && assigneeId) input.assignee_id = assigneeId
                 if (wantsParts) input.uses_parts = true
-                if (parts.length) input.part_ids = parts.map(x => x.id)
+                if (picked.length) {
+                    // Only now, so a discarded form leaves no parts behind. One that's made stays chosen, so saving again makes no second.
+                    const chosen = [...picked]
+                    for (const [i, item] of chosen.entries()) {
+                        if (!("toMake" in item)) continue
+                        const made = await createPart({ name: item.name, ...subsystemFrom(area) }).catch((err: unknown) => {
+                            throw new Explained(`Couldn't make "${item.name}". ${failMessage(err, "Try again.")}`)
+                        })
+                        partBoard.current?.applyPart(made)
+                        chosen[i] = made
+                        setParts([...chosen])
+                    }
+                    input.part_ids = chosen.map(x => x.id)
+                }
                 const created = await createTask(input)
                 board.applyTask(created)
                 onClose()
@@ -120,6 +151,10 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
         } finally {
             setSubmitting(false)
         }
+    }
+
+    function newName(name: string): Chosen {
+        return { id: `new-${++typed.current}`, name, toMake: true }
     }
 
     return (
@@ -207,23 +242,26 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
                                 <>
                                     {parts.length > 0 && (
                                         <ul className="divide-y divide-[var(--theme-border)]">
-                                            {parts.map((part, i) => (
-                                                <li key={part.id} className="flex items-center gap-2 py-1">
-                                                    <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                                                        <span className="text-sm font-semibold leading-snug break-words theme-h1-color">{part.name}</span>
-                                                        {partLine(part) && <span className="text-xs theme-subtext-color break-words">{partLine(part)}</span>}
-                                                    </span>
-                                                    <Button variant="icon" data-remove aria-label={`Unlink ${part.name}`} className="shrink-0"
-                                                        onClick={e => { removing(i, e.currentTarget); setParts(prev => prev.filter(x => x.id !== part.id)) }}>
-                                                        <X size={16} aria-hidden="true" />
-                                                    </Button>
-                                                </li>
-                                            ))}
+                                            {parts.map((part, i) => {
+                                                const line = "toMake" in part ? "New part" : partLine(part)
+                                                return (
+                                                    <li key={part.id} className="flex items-center gap-2 py-1">
+                                                        <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                                                            <span className="text-sm font-semibold leading-snug break-words theme-h1-color">{part.name}</span>
+                                                            {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
+                                                        </span>
+                                                        <Button variant="icon" data-remove aria-label={`Unlink ${part.name}`} className="shrink-0"
+                                                            onClick={e => { removing(i, e.currentTarget); setParts(prev => prev.filter(x => x.id !== part.id)) }}>
+                                                            <X size={16} aria-hidden="true" />
+                                                        </Button>
+                                                    </li>
+                                                )
+                                            })}
                                         </ul>
                                     )}
-                                    <Button ref={addButton} variant="outlined" className="self-start" disabled={parts.length >= MAX_PARTS} onClick={() => setPicking(true)}>
-                                        <Plus size={16} aria-hidden="true" />Link part
-                                    </Button>
+                                    <NewTaskParts boardRef={partBoard} inputRef={partField} chosen={parts}
+                                        onPick={part => setParts(prev => [...prev, part])}
+                                        onName={name => setParts(prev => [...prev, newName(name)])} commitRef={commitTyped} />
                                 </>
                             )}
                         </div>
@@ -237,16 +275,24 @@ export default function TaskFormSheet({ mode, task, board, people, defaultBucket
                     )}
                 </form>
             </Sheet>
-            {/* Beside the sheet, not in its form: a new part's form would submit the task as well. */}
-            {picking && <NewTaskPartPicker chosen={parts} onAdd={added => setParts(prev => [...prev, ...added])} onClose={() => setPicking(false)} />}
         </>
     )
 }
 
-/** Its own component so parts are only loaded once someone goes to add some. */
-function NewTaskPartPicker({ chosen, onAdd, onClose }: { chosen: Part[]; onAdd: (parts: Part[]) => void; onClose: () => void }) {
-    const partBoard = usePartBoard()
-    return <PartPicker board={partBoard} exclude={chosen.map(p => p.id)} max={MAX_PARTS - chosen.length} onConfirm={onAdd} onClose={onClose} />
+/** Its own component so parts are only loaded for a task that uses them. */
+function NewTaskParts({ boardRef, inputRef, chosen, onPick, onName, commitRef }: {
+    /** Filled in for the save, which hands the board the parts it makes. */
+    boardRef: RefObject<PartBoard | null>
+    inputRef: RefObject<HTMLInputElement | null>
+    chosen: Chosen[]
+    onPick: (part: Part) => void
+    onName: (name: string) => void
+    commitRef: RefObject<(() => Pending) | null>
+}) {
+    const board = usePartBoard()
+    useEffect(() => { boardRef.current = board })
+    return <PartSearch board={board} inputRef={inputRef} chosen={chosen} full={chosen.length >= MAX_PARTS} onPick={onPick}
+        onCreate={board.canEdit ? onName : undefined} commitRef={commitRef} />
 }
 
 /** `htmlFor` for a native input; the pickers name their own button. */
