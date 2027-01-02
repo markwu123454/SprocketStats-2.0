@@ -326,6 +326,8 @@ def test_create_trims_and_blanks_become_null(app, store):
     ({"name": "   "}, 400),
     ({"name": None}, 422),
     ({"name": "P", "process": "waterjet"}, 400),
+    # The team has no sheet metal tools.
+    ({"name": "P", "process": "sheet_metal"}, 400),
     ({"name": "P", "qty_needed": 0}, 422),
     ({"name": "P", "qty_needed": 100001}, 422),
     ({"name": "P", "season": 1991}, 422),
