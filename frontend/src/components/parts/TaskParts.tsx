@@ -11,8 +11,9 @@ import { can } from "@/lib/permissions"
 import type { Task } from "@/lib/tasksApi"
 import { failMessage } from "@/lib/taskFormat"
 import { usePartBoard } from "@/lib/usePartBoard"
+import { useRemovalFocus } from "@/lib/useRemovalFocus"
 import type { TaskBoard } from "@/lib/useTaskBoard"
-import { compactButtonClass, focusRing, typeH2 } from "@/lib/uiClasses"
+import { compactButtonClass, focusRing, typeH2, waitingClass } from "@/lib/uiClasses"
 
 /** The Parts section of a task's details. Only for people who may view parts. */
 export default function TaskParts({ task, board, user }: { task: Task; board: TaskBoard; user: OnboardedUser }) {
@@ -23,7 +24,11 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     const [openId, setOpenId] = useState<string | null>(null)
     const [picking, setPicking] = useState(false)
     const [busy, setBusy] = useState(false)
-    const pickerOpen = useRef(false)
+    // Moves when a picker opens or closes, so a save knows whether its own is still there.
+    const opening = useRef(0)
+    useEffect(() => () => { opening.current += 1 }, [])
+    const unlinking = useRef(false)
+    const { section, addButton, removing } = useRemovalFocus(rows)
     // Counts this device's own links and unlinks: an answer asked for before one is out of date.
     const version = useRef(0)
 
@@ -54,20 +59,28 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     // Again when the task's counts move (someone else's change) or the open part is archived or restored.
     }, [task.id, count, task.parts_made_count, openArchived, attempt, offline])
 
+    // The list as it is now, for a save that lands after a later render.
+    const listed = useRef(shown)
+    useEffect(() => { listed.current = shown })
+    // Told straight to the page's board: these details may be closed before a save lands.
+    const recount = (list: Part[]) => {
+        board.applyPartCounts(task.id, list)
+        // The same part may be on other tasks.
+        void board.refreshTasksSilently()
+    }
+
     // The task's own counts follow the list, so its card and the review warning are right at once.
     const total = shown?.length
     const made = shown?.filter(isPartDone).length
     useEffect(() => {
         if (!shown || (total === (task.part_count ?? 0) && made === (task.parts_made_count ?? 0))) return
-        board.applyPartCounts(task.id, shown)
-        // The same part may be on other tasks.
-        void board.refreshTasksSilently()
+        recount(shown)
     // Only when the list changes: a task refreshed ahead of the list mustn't be counted back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [total, made])
 
-    // The server's rule: anyone who may edit the task, or is on it.
-    const canLink = board.canChangeStatus(task) && can(user.permissions, "tasks.participate")
+    // Any task, whoever made it or is on it.
+    const canLink = !offline && can(user.permissions, "tasks.participate") && can(user.permissions, "parts.view")
     const summary = offline
         ? (count > 0 ? `${task.parts_made_count} of ${count} made` : null)
         : (total ? `${made} of ${total} made` : null)
@@ -75,39 +88,49 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
     if (!canLink && !summary && !pending && !openPart) return null
 
     async function link(parts: Part[]) {
+        const picker = opening.current
         const list = await linkTaskParts(task.id, parts.map(p => p.id)).catch((err: unknown) => {
             // The picker says so itself, unless it was closed while this was on the way.
-            if (!pickerOpen.current) board.setActionError(failMessage(err, "Couldn't add the parts."))
+            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't add the parts."))
             throw err
         })
         version.current++
         list.forEach(partBoard.applyPart)
         setRows(list)
+        recount(list)
     }
 
-    async function unlink(part: Part) {
+    async function unlink(part: Part, index: number, button: HTMLElement) {
+        if (unlinking.current) return
+        unlinking.current = true
         setBusy(true)
         board.setActionError(null)
         try {
             await unlinkTaskPart(task.id, part.id)
             version.current++
+            removing(index, button)
             setRows(prev => prev?.filter(p => p.id !== part.id) ?? prev)
+            recount(listed.current?.filter(p => p.id !== part.id) ?? [])
+            // Counted here too, so it's right even if asking again fails.
+            const now = newest(part)
+            partBoard.applyPart({ ...now, task_count: Math.max(0, now.task_count - 1) })
             void partBoard.refreshSilently()
         } catch (err) {
             board.setActionError(failMessage(err, "Couldn't unlink the part."))
         }
+        unlinking.current = false
         setBusy(false)
     }
 
     return (
-        <div className="border-t theme-border pt-4 flex flex-col gap-2">
+        <div ref={section} className="border-t theme-border pt-4 flex flex-col gap-2">
             <div className="flex items-baseline justify-between gap-3">
                 <span className={`${typeH2} theme-subtext-color`}>Parts</span>
                 {summary && <span className="text-xs theme-subtext-color whitespace-nowrap">{summary}</span>}
             </div>
             {shown && shown.length > 0 && !offline ? (
                 <ul className="divide-y divide-[var(--theme-border)]">
-                    {shown.map(p => {
+                    {shown.map((p, i) => {
                         const line = partLine(p)
                         const progress = madeCount(p)
                         return (
@@ -122,7 +145,8 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                     </span>
                                 </button>
                                 {canLink && (
-                                    <Button variant="icon" aria-label={`Unlink ${p.name}`} className="shrink-0" disabled={busy} onClick={() => void unlink(p)}>
+                                    <Button variant="icon" data-remove aria-label={`Unlink ${p.name}`} className={`shrink-0 ${waitingClass}`} aria-disabled={busy}
+                                        onClick={e => void unlink(p, i, e.currentTarget)}>
                                         <Unlink size={16} aria-hidden="true" />
                                     </Button>
                                 )}
@@ -140,12 +164,12 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             ))}
             {/* Not until the list is in: the picker leaves out what's already on the task. */}
             {canLink && !pending && (
-                <button type="button" onClick={() => { pickerOpen.current = true; setPicking(true) }}
+                <button ref={addButton} type="button" onClick={() => { opening.current += 1; setPicking(true) }}
                     className={`${compactButtonClass} self-start mt-1 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
                     <Plus size={14} aria-hidden="true" />Add parts
                 </button>
             )}
-            {picking && <PartPicker board={partBoard} exclude={shown?.map(p => p.id)} onConfirm={link} onClose={() => { pickerOpen.current = false; setPicking(false) }} />}
+            {picking && <PartPicker board={partBoard} exclude={shown?.map(p => p.id)} onConfirm={link} onClose={() => { opening.current += 1; setPicking(false) }} />}
             {openPart && <PartSheet part={openPart} board={partBoard} hideTasks onClose={() => setOpenId(null)} />}
         </div>
     )

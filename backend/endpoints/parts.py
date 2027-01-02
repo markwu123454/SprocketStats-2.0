@@ -22,16 +22,16 @@ router = APIRouter()
 require_part_view = require_access(permissions="parts.view")
 require_part_edit = require_access(permissions="parts.edit")
 require_part_release = require_access(permissions="parts.release")
-# Which of the two a progress update needs depends on the body; holding neither
+# Which of these a progress update needs depends on the body; holding neither
 # is refused before anything is read.
-require_part_progress = require_access(permissions=["parts.make", "parts.release"], permissions_mode="any")
+require_part_progress = require_access(permissions=["parts.make", "parts.edit"], permissions_mode="any")
 # Who may be on a part may put themselves on one.
 require_part_work = require_access(permissions=list(PART_WORK), permissions_mode="any")
 # Which of the two an edit needs depends on the fields sent.
 require_part_patch = require_access(permissions=["parts.edit", "parts.release"], permissions_mode="any")
 
 # How a part gets made. Validated here, with no DB CHECK, so adding one needs no migration.
-PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "sheet_metal", "manual", "other")
+PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "manual", "other")
 
 Stage = Literal["design", "ready", "making", "made", "installed"]
 
@@ -173,7 +173,7 @@ async def _check_assignable(user_id: str) -> None:
 def row_to_part(r, viewer: dict) -> dict:
     """Shape a joined `parts` row (see `db.parts._SELECT_PART`) into the `Part` JSON shape."""
     d = dict(r)
-    released = d.get("released_revision_id")
+    drawing_id = d.get("drawing_id")
     return {
         "id": str(d["id"]),
         "part_number": d["part_number"],
@@ -197,57 +197,50 @@ def row_to_part(r, viewer: dict) -> dict:
             for c in decode_contributors(d.get("contributors"))
         ],
         "task_count": d.get("task_count") or 0,
-        "released_revision": {"id": str(released), "label": d["released_revision_label"]} if released else None,
-        "pending_revision_count": d.get("pending_revision_count") or 0,
+        "drawing": {
+            "id": str(drawing_id),
+            "filename": d["drawing_filename"],
+            "created_at": d["drawing_created_at"].isoformat(),
+        } if drawing_id else None,
         "archived_at": d["archived_at"].isoformat() if d["archived_at"] else None,
         "created_at": d["created_at"].isoformat(),
         "updated_at": d["updated_at"].isoformat(),
     }
 
 
-def file_to_json(f) -> dict:
+def file_to_json(f, main: bool) -> dict:
     """Shape a `part_files` row; where it is stored is never sent out."""
     return {
         "id": str(f["id"]),
-        "revision_id": str(f["revision_id"]),
         "kind": f["kind"],
         "filename": f["filename"],
         "size_bytes": f["size_bytes"],
+        "main": main,
         "uploaded_by_name": f["uploaded_by_name"],
         "created_at": f["created_at"].isoformat(),
     }
 
 
-def revision_to_json(r: dict) -> dict:
-    """Shape a revision and its files (see `db.part_revisions`)."""
-    return {
-        "id": str(r["id"]),
-        "part_id": str(r["part_id"]),
-        "label": r["label"],
-        "status": r["status"],
-        "review_note": r["review_note"],
-        "created_by": r["created_by"],
-        "created_by_name": r["created_by_name"],
-        "reviewed_by": r["reviewed_by"],
-        "reviewed_by_name": r["reviewed_by_name"],
-        "created_at": r["created_at"].isoformat(),
-        "reviewed_at": r["reviewed_at"].isoformat() if r["reviewed_at"] else None,
-        "files": [file_to_json(f) for f in r["files"]],
-    }
-
-
 async def part_detail(part_id: uuid.UUID, viewer: dict) -> dict:
-    """One part with its tasks, revisions and history; 404 if there is no such part."""
+    """One part with its tasks, files and history; 404 if there is no such part."""
     row = await db.get_part(part_id)
     if row is None:
         raise _not_found()
     tasks = await db.list_part_tasks(part_id)
-    revisions = await db.list_revisions(part_id)
     handoffs = await db.list_part_handoffs(part_id)
+    files, kinds = [], set()
+    for f in await db.list_part_files(part_id):
+        # Newest main first, so the first of each kind is the main one.
+        files.append(file_to_json(f, f["kind"] not in kinds))
+        kinds.add(f["kind"])
+    # From the list above, not the part row: a file can change between the two
+    # reads, and one answer mustn't name two different drawings.
+    drawing = next((f for f in files if f["kind"] == "pdf"), None)
     return {
         **row_to_part(row, viewer),
+        "drawing": drawing and {key: drawing[key] for key in ("id", "filename", "created_at")},
         "tasks": [{"id": str(t["id"]), "title": t["title"], "status": t["status"]} for t in tasks],
-        "revisions": [revision_to_json(r) for r in revisions],
+        "files": files,
         "handoffs": [
             {
                 "id": str(h["id"]),
@@ -268,7 +261,7 @@ def _not_found() -> HTTPException:
 
 def _conflict(error: db.PartError) -> HTTPException:
     detail = {
-        db.DuplicatePartNumberError: "That part number is already used this season",
+        db.DuplicatePartNumberError: "Another part already has that number",
         db.PartArchivedError: "That part is archived",
         db.StaleStageError: "This part has already moved on. Refresh and try again",
         db.PartAssignedError: "Part is already assigned",
@@ -299,7 +292,7 @@ async def list_people(_: dict = Depends(require_part_view)):
 
 @router.get("/{part_id}")
 async def get_part(part_id: uuid.UUID, user: dict = Depends(require_part_view)):
-    """One part, archived or not, with its tasks, revisions and history."""
+    """One part, archived or not, with its tasks, files and history."""
     return await part_detail(part_id, user)
 
 
@@ -480,9 +473,10 @@ async def remove_contributor(part_id: uuid.UUID, user_id: str, user: dict = Depe
 async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Depends(require_part_progress)):
     """Move a part's stage and/or record how many are made.
 
-    Moving into or out of `design` needs `parts.release`; other moves, and the
-    quantity made, need `parts.make`. Moving a part nobody owns to `making`
-    makes the caller its owner, as does `take_over` on an owned one.
+    Moving into or out of `design` needs `parts.edit`. Reaching or leaving a
+    shop stage (anything past `ready`), and the quantity made, need `parts.make`.
+    Moving a part nobody owns to `making` makes the caller its owner, as does
+    `take_over` on an owned one.
     """
     if body.stage is None and body.qty_made is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to update")
@@ -492,7 +486,11 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
     # Trusting `expected_stage` here is safe: the update only matches if it is
     # the part's real stage.
     if body.stage is not None and body.stage != body.expected_stage:
-        needed.add("parts.release" if "design" in (body.stage, body.expected_stage) else "parts.make")
+        ends = {body.stage, body.expected_stage}
+        if "design" in ends:
+            needed.add("parts.edit")
+        if ends - {"design", "ready"}:
+            needed.add("parts.make")
     if body.qty_made is not None:
         needed.add("parts.make")
     if not all(can(perms, path) for path in needed):

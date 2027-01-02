@@ -166,7 +166,7 @@ class PeopleStore(PartsStore):
 def store(monkeypatch):
     fake = PeopleStore()
     for name in (
-        "get_user", "list_task_people", "get_part", "list_parts", "list_part_tasks", "list_revisions",
+        "get_user", "list_task_people", "get_part", "list_parts", "list_part_tasks", "list_part_files",
         "list_part_handoffs", "find_part_subsystem", "get_task", "list_task_parts", "link_task_parts",
     ):
         monkeypatch.setattr(db, name, getattr(fake, name))

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Plus, Search } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Checkbox from "@/components/ui/Checkbox"
@@ -47,12 +47,19 @@ export default function PartPicker({ board, exclude = [], max = MAX_PARTS, onCon
 
     const toggle = (id: string) => setSelected(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
 
+    // `onClose` closes whichever picker is open, so one that has gone mustn't call it.
+    const mounted = useRef(true)
+    useEffect(() => {
+        mounted.current = true
+        return () => { mounted.current = false }
+    }, [])
+
     async function confirm() {
         setSaving(true)
         setError(null)
         try {
             await onConfirm(chosen)
-            onClose()
+            if (mounted.current) onClose()
         } catch (err) {
             setError(failMessage(err, "Couldn't add the parts."))
             setSaving(false)

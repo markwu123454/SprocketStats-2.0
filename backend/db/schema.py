@@ -84,36 +84,22 @@ _PARTS_DDL = """
 
 # Shared by init_db and migration 22 (idempotent). A file row exists from the
 # moment its upload URL is issued; `confirmed_at` stays NULL until the stored
-# object has been checked.
-_PART_REVISIONS_DDL = """
-    CREATE TABLE IF NOT EXISTS part_revisions (
-        id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-        part_id     UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
-        label       TEXT        NOT NULL,
-        status      TEXT        NOT NULL DEFAULT 'draft'
-                                CHECK (status IN ('draft','released','rejected','obsolete')),
-        fingerprint TEXT,
-        review_note TEXT,
-        created_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
-        reviewed_by TEXT        REFERENCES users(id) ON DELETE SET NULL,
-        created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-        reviewed_at TIMESTAMPTZ
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS part_revisions_part_label_key ON part_revisions (part_id, lower(label));
-    CREATE UNIQUE INDEX IF NOT EXISTS part_revisions_released_key ON part_revisions (part_id)
-        WHERE status = 'released';
+# object has been checked. `main_at` is when it was last made the main file of
+# its kind.
+_PART_FILES_DDL = """
     CREATE TABLE IF NOT EXISTS part_files (
         id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-        revision_id  UUID        NOT NULL REFERENCES part_revisions(id) ON DELETE CASCADE,
+        part_id      UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
         kind         TEXT        NOT NULL CHECK (kind IN ('pdf','dxf','step')),
         storage_key  TEXT        NOT NULL UNIQUE,
         filename     TEXT        NOT NULL,
         size_bytes   BIGINT      NOT NULL,
         uploaded_by  TEXT        REFERENCES users(id) ON DELETE SET NULL,
         created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-        confirmed_at TIMESTAMPTZ
+        confirmed_at TIMESTAMPTZ,
+        main_at      TIMESTAMPTZ
     );
-    CREATE INDEX IF NOT EXISTS part_files_revision_id_idx ON part_files (revision_id);
+    CREATE INDEX IF NOT EXISTS part_files_part_id_idx ON part_files (part_id);
 """
 
 # Shared by init_db and migration 23 (idempotent). Who is on a part, as on a
@@ -609,7 +595,7 @@ async def init_db():
                     "CREATE INDEX IF NOT EXISTS task_notes_task_id_idx ON task_notes (task_id, created_at)"
                 )
                 await conn.execute(_PARTS_DDL)
-                await conn.execute(_PART_REVISIONS_DDL)
+                await conn.execute(_PART_FILES_DDL)
                 await conn.execute(_PART_PEOPLE_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
@@ -1160,8 +1146,8 @@ async def _migration_0021_parts(conn) -> None:
     await conn.execute(_PARTS_DDL)
 
 
-async def _migration_0022_part_revisions(conn) -> None:
-    await conn.execute(_PART_REVISIONS_DDL)
+async def _migration_0022_part_files(conn) -> None:
+    await conn.execute(_PART_FILES_DDL)
 
 
 async def _migration_0023_part_people(conn) -> None:
@@ -1194,7 +1180,7 @@ _MIGRATIONS = [
     (19, _migration_0019_first_team),
     (20, _migration_0020_task_boards),
     (21, _migration_0021_parts),
-    (22, _migration_0022_part_revisions),
+    (22, _migration_0022_part_files),
     (23, _migration_0023_part_people),
 ]
 

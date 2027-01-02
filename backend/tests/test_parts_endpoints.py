@@ -106,7 +106,7 @@ class PartsStore(FakeStore):
     async def list_part_tasks(self, part_id):
         return [self.tasks[t] for t, p in self.links if p == str(part_id)]
 
-    async def list_revisions(self, part_id):
+    async def list_part_files(self, part_id):
         return []
 
     async def find_part_subsystem(self, subsystem, exclude_part_id=None):
@@ -202,7 +202,7 @@ def store(monkeypatch):
         "get_task", "find_task_area", "create_task", "get_user", "get_comp_event",
         "list_parts", "get_part", "list_part_tasks", "find_part_subsystem", "create_part", "update_part",
         "progress_part", "set_part_archived", "list_task_parts", "link_task_parts", "unlink_task_part",
-        "list_revisions", "list_part_handoffs",
+        "list_part_files", "list_part_handoffs",
     ):
         monkeypatch.setattr(db, name, getattr(fake, name))
     monkeypatch.setattr(push_notify, "queue_push_later", lambda *a, **k: fake.pushes.append(a))
@@ -266,7 +266,7 @@ def test_every_route_enforces_the_permissions(app, store, role):
     expect(client.patch(f"/parts/{design}", json={"name": "Renamed"}), edit)
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "qty_made": 1}), make)
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "stage": "making"}), make)
-    expect(client.post(f"/parts/{design}/progress", json={"expected_stage": "design", "stage": "ready"}), release)
+    expect(client.post(f"/parts/{design}/progress", json={"expected_stage": "design", "stage": "ready"}), edit)
     expect(client.post(f"/parts/{design}/archive"), release)
     expect(client.post(f"/parts/{design}/restore"), release)
 
@@ -322,6 +322,8 @@ def test_create_trims_and_blanks_become_null(app, store):
     ({"name": "   "}, 400),
     ({"name": None}, 422),
     ({"name": "P", "process": "waterjet"}, 400),
+    # The team has no sheet metal tools.
+    ({"name": "P", "process": "sheet_metal"}, 400),
     ({"name": "P", "qty_needed": 0}, 422),
     ({"name": "P", "qty_needed": 100001}, 422),
     ({"name": "P", "season": 1991}, 422),
@@ -451,14 +453,25 @@ def test_current_season_turns_over_on_september_first_team_time(monkeypatch, now
 
 # ── Progress ────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("start, target", [
-    ("design", "ready"), ("ready", "design"), ("design", "installed"), ("installed", "design"),
-])
-def test_moving_into_or_out_of_design_needs_release(app, store, start, target):
+@pytest.mark.parametrize("start, target", [("design", "ready"), ("ready", "design")])
+def test_anyone_who_edits_parts_marks_them_ready(app, store, start, target):
+    for user in (CAD, SHOP, LEAD):
+        part = store.add_part(stage=start)
+        assert _progress(app, user, part, expected_stage=start, stage=target).json()["stage"] == target
     part = store.add_part(stage=start)
-    for user in (CAD, SHOP):
-        assert _progress(app, user, part, expected_stage=start, stage=target).status_code == 403
-    assert _progress(app, LEAD, part, expected_stage=start, stage=target).json()["stage"] == target
+    assert _progress(app, ALUMNI, part, expected_stage=start, stage=target).status_code == 403
+
+
+@pytest.mark.parametrize("start, target", [("design", "installed"), ("making", "design")])
+def test_jumping_between_design_and_a_shop_stage_needs_edit_and_make(app, store, monkeypatch, start, target):
+    part = store.add_part(stage=start)
+    assert _progress(app, CAD, part, expected_stage=start, stage=target).status_code == 403
+    role = ROLE_DEFINITIONS["cad_lead"]
+    with monkeypatch.context() as patch:
+        patch.setitem(ROLE_DEFINITIONS, "cad_lead", {**role, "parts": {"view": True, "make": True}})
+        assert _progress(app, LEAD, part, expected_stage=start, stage=target).status_code == 403
+    assert store.parts[part]["stage"] == start
+    assert _progress(app, SHOP, part, expected_stage=start, stage=target).json()["stage"] == target
 
 
 @pytest.mark.parametrize("start, target", [
@@ -474,7 +487,6 @@ def test_resending_the_stage_is_not_a_move(app, store):
     part = store.add_part(stage="design")
     resp = _progress(app, SHOP, part, expected_stage="design", stage="design")
     assert resp.status_code == 200 and resp.json()["stage"] == "design"
-    assert _progress(app, CAD, part, expected_stage="design", stage="design").status_code == 403
 
 
 def test_stale_expected_stage_is_409(app, store):
@@ -518,13 +530,10 @@ def test_moving_design_part_with_a_quantity_needs_both(app, store):
     assert (body["stage"], body["qty_made"]) == ("ready", 1)
 
 
-def test_releasing_with_a_quantity_is_refused_without_make(app, store, monkeypatch):
+def test_marking_ready_with_a_quantity_is_refused_without_make(app, store):
     part = store.add_part()
-    role = ROLE_DEFINITIONS["cad_lead"]
-    monkeypatch.setitem(ROLE_DEFINITIONS, "cad_lead", {**role, "parts": {"view": True, "release": True}})
-    assert _progress(app, LEAD, part, expected_stage="design", stage="ready", qty_made=1).status_code == 403
+    assert _progress(app, CAD, part, expected_stage="design", stage="ready", qty_made=1).status_code == 403
     assert store.parts[part]["stage"] == "design"
-    assert _progress(app, LEAD, part, expected_stage="design", stage="ready").status_code == 200
 
 
 # ── Archiving ───────────────────────────────────────────────────────────
@@ -608,27 +617,25 @@ def test_an_archived_part_can_be_unlinked(app, store):
     assert not store.links
 
 
-@pytest.mark.parametrize("task_fields, contributors, allowed", [
-    ({"created_by": "programming_member-1"}, [], True),
-    ({"assignee_id": "programming_member-1"}, [], True),
-    ({}, ["programming_member-1"], True),
-    ({}, [], False),
-])
-def test_who_may_link_parts(app, store, task_fields, contributors, allowed):
-    # A programming member can't create parts, but can link them to their own work.
+@pytest.mark.parametrize("role", list(ROLE_DEFINITIONS))
+def test_anyone_who_takes_part_in_tasks_may_link_on_any_task(app, store, role):
+    # Someone else's task, which they aren't on, in every status.
     part = store.add_part()
-    task = store.add_task(**task_fields)
-    store.contributors[task] = contributors
+    client = _as(app, _user(role))
+    allowed = role not in ("alumni", "visitor")
+    for task_status in ("todo", "doing", "review", "done"):
+        task = store.add_task(created_by="captain-9", status=task_status)
+        assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == (200 if allowed else 403)
+        assert client.delete(f"/tasks/{task}/parts/{part}").status_code == (204 if allowed else 403)
+
+
+def test_linking_does_not_give_rights_over_the_part_or_the_task(app, store):
+    part, task = store.add_part(), store.add_task()
     client = _as(app, PROGRAMMER)
+    assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == 200
+    assert client.patch(f"/parts/{part}", json={"name": "Mine now"}).status_code == 403
     assert client.post("/parts", json={"name": "x"}).status_code == 403
-    assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == (200 if allowed else 403)
-    assert client.delete(f"/tasks/{task}/parts/{part}").status_code == (204 if allowed else 403)
-
-
-def test_the_authority_set_may_link_on_any_task(app, store):
-    part = store.add_part()
-    task = store.add_task()
-    assert _as(app, LEAD).post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == 200
+    assert client.patch(f"/tasks/{task}", json={"title": "Mine now"}).status_code == 403
 
 
 def test_link_rejects_unknown_and_malformed_ids(app, store):
