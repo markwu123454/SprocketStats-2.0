@@ -29,7 +29,8 @@ vi.mock("@/lib/inventoryApi", async original => ({
 }))
 vi.mock("@/lib/partsApi", async original => ({
     ...await original<typeof import("@/lib/partsApi")>(),
-    fetchParts: mocks.fetchParts,
+    fetchParts: mocks.fetchParts, fetchPartNotes: async () => [],
+    fetchPart: async (id: string) => ({ ...(await mocks.fetchParts() as Part[]).find(p => p.id === id)!, tasks: [], files: [], handoffs: [] }),
 }))
 
 import PartsPage from "@/pages/PartsPage"
@@ -154,9 +155,18 @@ describe("the list", () => {
         await click("Inventory, 1 to order")
         expect(search).toBe("?view=inventory")
         expect(listed()).toEqual(["Needs ordering", "Belt", "On the way", "Motor", "In stock", "608 bearing"])
-        await click("Parts")
+        await click("All parts 0")
         expect(search).toBe("")
         expect(document.querySelector("input[aria-label='Search parts']")).toBeTruthy()
+    })
+
+    it("keeps Mine in the link, and the inventory drops what was open", async () => {
+        await renderPage("/parts?view=mine&part=gone")
+        expect(document.querySelector("[role=radio][aria-checked=true]")?.textContent).toBe("Mine 0")
+        await click("Inventory, 1 to order")
+        expect(search).toBe("?view=inventory")
+        await click("Mine 0")
+        expect(search).toBe("?view=mine")
     })
 
     it("has one empty state, only when there's nothing at all", async () => {
@@ -312,7 +322,7 @@ describe("counting", () => {
         const alert = () => document.querySelector("[role=alert]")?.textContent ?? ""
         expect(alert()).toContain("Belt: Only 0 left")
         await click("Close item details")
-        await click("Parts")
+        await click("All parts")
         expect(alert()).toContain("Belt: Only 0 left")
         await click("Inventory, 1 to order")
         await click("Take one Belt")
@@ -343,7 +353,7 @@ describe("counting", () => {
     it("still sends after the view is left", async () => {
         await renderPage()
         await click("Take one 608 bearing")
-        await click("Parts")
+        await click("All parts")
         await wait()
         expect(mocks.countItem).toHaveBeenCalledWith("i1", { delta: -1 })
     })
@@ -616,7 +626,8 @@ describe("spares of a part", () => {
     const spare = (over: Partial<Part> = {}): Part => ({
         id: "p1", part_number: null, name: "Idler", season: 2027, subsystem: "General", material: null, process: null,
         notes: null, qty_needed: 4, qty_made: 6, stage: "made", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
-        drawing: null, inventory: null, archived_at: null, created_at: "2026-10-03T12:00:00Z", updated_at: "2026-10-03T12:00:00Z", ...over,
+        drawing: null, inventory: null, designer_id: null, designer_name: null, designer_picture: null,
+        maker_id: null, maker_name: null, maker_picture: null, contributors: [], note_count: 0, archived_at: null, created_at: "2026-10-03T12:00:00Z", updated_at: "2026-10-03T12:00:00Z", ...over,
     })
 
     it("puts the extra ones in with one tap, then links to them", async () => {

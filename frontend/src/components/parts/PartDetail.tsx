@@ -8,34 +8,20 @@ import Sheet from "@/components/ui/Sheet"
 import PartSpares from "@/components/inventory/PartSpares"
 import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
+import PartPeople from "@/components/parts/PartPeople"
+import PartQuestions from "@/components/parts/PartQuestions"
 import PartTasks from "@/components/parts/PartTasks"
-import { PROCESS_LABEL, STAGES, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
+import { countChange, nextStep, stageChoices } from "@/lib/partRules"
+import { PROCESS_LABEL, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
 import { MONTHS } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
+import { useSettled } from "@/lib/useSettled"
 import { typeH2, typeTitle } from "@/lib/uiClasses"
 
 const labelClass = `${typeH2} theme-subtext-color`
 // A disabled button loses focus, so one waiting on a save only says it is.
 const WAITING = "aria-disabled:opacity-40 aria-disabled:hover:opacity-40 aria-disabled:cursor-not-allowed"
 const DROPDOWN_TRIGGER = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-11 md:min-h-10 text-sm w-full"
-
-/** The next step from each stage. */
-const NEXT: Partial<Record<PartStage, { stage: PartStage; label: string }>> = {
-    design: { stage: "ready", label: "Mark ready to make" },
-    ready: { stage: "making", label: "Start making" },
-    making: { stage: "made", label: "Mark made" },
-    made: { stage: "installed", label: "Mark installed" },
-}
-
-/** The stages this person may put the part in, its own included; none when they can't move it. */
-function stageChoices(stage: PartStage, canEdit: boolean, canMake: boolean): PartStage[] {
-    // The server's rule: into or out of design needs edit, and any stage past ready needs make.
-    const choices = STAGES.filter(s => s === stage || (
-        (canEdit || (s !== "design" && stage !== "design")) &&
-        (canMake || [s, stage].every(end => end === "design" || end === "ready"))
-    ))
-    return choices.length > 1 ? choices : []
-}
 
 /**
  * Everything about one part and every change you can make to it. Only the
@@ -51,10 +37,11 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const [saving, setSaving] = useState(false)
     const archived = part.archived_at !== null
     const live = !archived
-    const next = NEXT[part.stage]
+    const next = nextStep(part, board.canEdit, board.canMake)
     const choices = live ? stageChoices(part.stage, board.canEdit, board.canMake) : []
-    const canNext = next && choices.includes(next.stage)
     const canCount = live && board.canMake && part.stage !== "design"
+    // Only the next step: fast presses on + and - are meant.
+    const settled = useSettled(`${next?.label}|${saving}`)
 
     // The ref refuses a second press before the first has rendered.
     const busy = useRef(false)
@@ -82,6 +69,13 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const stageText = <span className="text-sm font-semibold theme-text-contrast">{STAGE_LABEL[part.stage]}</span>
     // With nothing to press, stage and count are two more facts and line up with the rest.
     const readOnly = choices.length === 0
+    const question = useRef<HTMLTextAreaElement>(null)
+    // Focused in the tap itself, or a phone won't raise its keyboard.
+    const ask = () => {
+        question.current?.scrollIntoView?.({ block: "center" })
+        question.current?.focus({ preventScroll: true })
+    }
+    const people = <PartPeople part={part} board={board} onAsk={ask} />
     const rows: [string, ReactNode][] = [
         ...(readOnly ? [["Stage", stageText], ["Quantity", count]] as [string, ReactNode][] : []),
         ...facts.filter(([, value]) => value),
@@ -101,15 +95,19 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                                 onChange={v => { if (v !== part.stage) void save({ stage: v as PartStage }) }} />
                         </div>
                     </div>
-                    {canNext && <Button className={WAITING} aria-disabled={saving} onClick={() => void save({ stage: next.stage })}>{next.label}</Button>}
+                    {next && (
+                        <Button className={WAITING} aria-disabled={saving} onClick={() => { if (settled()) void save({ stage: next.stage }) }}>
+                            {next.label}
+                        </Button>
+                    )}
                     <div className={`flex items-center gap-2 ${canCount ? "min-h-11" : ""}`}>
                         <span className="flex-1 text-sm theme-text">{count}</span>
                         {canCount && (
                             <>
                                 <Button variant="icon" aria-label="One fewer made" className={`border theme-outline ${WAITING}`} disabled={part.qty_made <= 0} aria-disabled={saving}
-                                    onClick={() => void save({ qty_made: part.qty_made - 1 })}><Minus size={16} aria-hidden="true" /></Button>
+                                    onClick={() => void save(countChange(part, part.qty_made - 1))}><Minus size={16} aria-hidden="true" /></Button>
                                 <Button ref={plus} variant="icon" aria-label="One more made" className={`border theme-outline ${WAITING}`} aria-disabled={saving}
-                                    onClick={() => void save({ qty_made: part.qty_made + 1 })}><Plus size={16} aria-hidden="true" /></Button>
+                                    onClick={() => void save(countChange(part, part.qty_made + 1))}><Plus size={16} aria-hidden="true" /></Button>
                             </>
                         )}
                     </div>
@@ -117,6 +115,9 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
             )}
 
             <PartSpares part={part} board={board} />
+
+            {/* Under the stage, which is among the facts when there's nothing to press. */}
+            {!readOnly && people}
 
             {rows.length > 0 && (
                 <div className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-baseline ${readOnly ? "" : "border-t theme-border pt-4"}`}>
@@ -129,6 +130,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                 </div>
             )}
 
+            {readOnly && people}
+
             {part.notes && (
                 <div className="border-t theme-border pt-4 flex flex-col gap-2">
                     <h4 className={labelClass}>Notes</h4>
@@ -137,6 +140,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
             )}
 
             {!hideTasks && !board.offline && <PartTasks part={part} board={board} />}
+
+            <PartQuestions part={part} board={board} inputRef={question} />
 
             <div className="border-t theme-border pt-3 flex flex-col gap-2">
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs theme-subtext-color">

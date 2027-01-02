@@ -219,15 +219,25 @@ class PeopleStore(PartsStore):
                 f"{role}_picture": person.get("picture"),
             })
         row["contributors"] = [self._person(u) for u in self.helpers(p["id"]) if not self.banned(u)]
-        row["note_count"] = sum(n["part_id"] == p["id"] and not self.banned(n["author_id"]) for n in self.part_notes)
+        notes = [n for n in self.part_notes if n["part_id"] == p["id"] and not self.banned(n["author_id"])]
+        row["note_count"] = len(notes)
+        row["last_note_id"] = notes[-1]["id"] if notes else None
         return row
 
     async def list_part_handoffs(self, part_id):
         def name(user_id):
             return None if user_id is None or self.banned(user_id) else self.users[user_id]["display_name"]
 
+        def kind(h):
+            if h["to_user"] is None:
+                return "free"
+            if h["to_user"] != h["by_user"]:
+                return "handed"
+            return "claimed" if h["from_user"] is None else "took"
+
         return [
-            {**h, "from_name": name(h["from_user"]), "to_name": name(h["to_user"]), "by_name": name(h["by_user"])}
+            {**h, "kind": kind(h), "from_name": name(h["from_user"]), "to_name": name(h["to_user"]),
+             "by_name": name(h["by_user"])}
             for h in reversed(self.handoffs) if h["part_id"] == str(part_id)
         ][:50]
 
@@ -302,7 +312,9 @@ def test_people_lists_every_member(app, store):
     resp = _as(app, ALUMNI).get("/parts/people")
     assert resp.status_code == 200
     assert {p["id"] for p in resp.json()} == {CAPTAIN["sub"], BOSS, OTHER, ME, PROGRAMMER["sub"]}
-    assert set(resp.json()[0]) == {"id", "display_name"}
+    assert set(resp.json()[0]) == {"id", "display_name", "subteam"}
+    subteams = {p["id"]: p["subteam"] for p in resp.json()}
+    assert (subteams[PROGRAMMER["sub"]], subteams[CAPTAIN["sub"]]) == ("programming", None)
     assert _as(app, VISITOR).get("/parts/people").status_code == 403
 
 
@@ -767,7 +779,7 @@ def test_later_stages_remove_nobody(app, store):
 @pytest.mark.parametrize("stage", ["design", "ready", "making", "made", "installed"])
 def test_the_maker_asks_and_the_designer_answers(app, store, stage):
     part = store.add_part(stage=stage, designer_id=OTHER, maker_id=ME)
-    link = (f"/parts?part={part}", f"part-notes-{part}")
+    link = (f"/parts?part={part}&questions=1", f"part-notes-{part}")
     resp = _say(app, SHOP, part, "  Why 3mm?  ")
     assert resp.status_code == 200
     assert set(resp.json()) == {
@@ -780,6 +792,8 @@ def test_the_maker_asks_and_the_designer_answers(app, store, stage):
     assert store.pushes == [([ME], "task_assigned", "Cad Member on Plate", "Stiffness", *link)]
     assert [n["body"] for n in _as(app, ALUMNI).get(f"/parts/{part}/notes").json()] == ["Why 3mm?", "Stiffness"]
     assert _as(app, CAD).get(f"/parts/{part}").json()["note_count"] == 2
+    newest = _as(app, ALUMNI).get(f"/parts/{part}/notes").json()[-1]["id"]
+    assert _as(app, CAD).get(f"/parts/{part}").json()["last_note_id"] == newest
 
 
 def test_who_hears_of_a_note(app, store):
@@ -872,7 +886,8 @@ def test_history_names_the_role_newest_first_on_the_detail_only(app, store):
         ("maker", "Cad Member", "Manufacturing Member", "Cad Member", "Yours"),
         ("maker", None, "Cad Member", "Cad Member", None),
     ]
-    assert set(history[0]) == {"id", "role", "from_name", "to_name", "by_name", "note", "created_at"}
+    assert set(history[0]) == {"id", "role", "kind", "from_name", "to_name", "by_name", "note", "created_at"}
+    assert [h["kind"] for h in history] == ["claimed", "free", "claimed", "handed", "claimed"]
     assert "handoffs" not in _as(app, ALUMNI).get("/parts").json()[0]
 
 
@@ -931,6 +946,7 @@ def test_the_queries_mask_and_order():
     assert "'picture', CASE WHEN u.hide_picture THEN NULL ELSE u.picture END" in part
     assert "WHERE pc.part_id = p.id AND u.banned_at IS NULL" in part
     assert "WHERE n.part_id = p.id AND nu.banned_at IS NULL) AS note_count" in part
+    assert "ORDER BY n.created_at DESC, n.id DESC LIMIT 1) AS last_note_id" in part
     ddl = " ".join(schema._PART_PEOPLE_DDL.split())
     assert "part_handoffs_part_id_idx" in ddl and "DEFAULT clock_timestamp()" in ddl
     assert "role TEXT NOT NULL CHECK (role IN ('designer','maker'))" in ddl
@@ -1022,3 +1038,9 @@ async def test_the_history_query_masks_filters_orders_and_cuts(monkeypatch):
     assert [(r["from_name"], r["to_name"], r["by_name"], r["note"]) for r in rows[:4]] == [
         ("ok", "ok", None, None), ("ok", None, "ok", "why"), (None, "ok", "ok", "why"), ("ok", "ok", "ok", "why"),
     ]
+    # A banned recipient's name is hidden; the hand-off isn't mistaken for setting it free.
+    assert [r["kind"] for r in rows[:4]] == ["handed", "handed", "took", "took"]
+    add(100, "r", None, "ok", "ok")
+    add(101, "r", "ok", None, "ok")
+    add(102, "r", None, "bad", "bad")
+    assert [r["kind"] for r in await parts_db.list_part_handoffs("r")] == ["claimed", "free", "claimed"]

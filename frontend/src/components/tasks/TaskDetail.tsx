@@ -157,7 +157,7 @@ export default function TaskDetail({ task, board, user, people, noteDraft, onNot
 
             <div className="border-t theme-border pt-4">
                 <NotesThread
-                    taskId={task.id}
+                    ownerId={task.id}
                     currentUserId={user.id}
                     currentUserGivenName={user.display_name}
                     currentUserPicture={user.picture}

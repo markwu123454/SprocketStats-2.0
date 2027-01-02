@@ -14,15 +14,20 @@ import PartBatch, { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
 import PartFormSheet from "@/components/parts/PartFormSheet"
+import StepButton from "@/components/parts/StepButton"
+import { useOnboardedUser } from "@/contexts/authContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import {
-    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts,
+    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts, isMyPart,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
+import { viewOf } from "@/lib/partsView"
 import { useBatchUpload } from "@/lib/useBatchUpload"
 import { PART_SORTS, asPartSort, groupParts, type PartSort } from "@/lib/partSort"
 import { useIsMobile } from "@/lib/useIsMobile"
 import { usePartBoard } from "@/lib/usePartBoard"
+import { useKeepFocus } from "@/lib/useKeepFocus"
+import { useStepUndo } from "@/lib/useStepUndo"
 import { SIDE_PANEL_MIN, useWindowWidth } from "@/lib/useWindowWidth"
 import { focusRing, typeTitle } from "@/lib/uiClasses"
 
@@ -38,10 +43,10 @@ const PROCESS_OPTIONS = [
     ...Object.entries(PROCESS_LABEL).map(([value, label]) => ({ value, label })),
 ]
 
-/** Parts, and beside them the inventory (`?view=inventory`). */
+/** Parts, mine or all, and beside them the inventory (`?view=`). */
 export default function PartsPage() {
     const [params] = useSearchParams()
-    return params.get("view") === "inventory" ? <InventoryView /> : <PartsList />
+    return viewOf(params) === "inventory" ? <InventoryView /> : <PartsList />
 }
 
 /**
@@ -51,7 +56,13 @@ export default function PartsPage() {
  */
 function PartsList() {
     usePageHeader("Parts")
+    const user = useOnboardedUser()
     const board = usePartBoard()
+    const steps = useStepUndo(board)
+    const list = useRef<HTMLDivElement>(null)
+    const filterButton = useRef<HTMLButtonElement>(null)
+    // The button, not the search field, which would raise a phone's keyboard.
+    const keepFocus = useKeepFocus(list, () => list.current?.querySelector("[data-part-id]") ? null : filterButton.current)
     const { loading, loadError, actionError, setActionError, find, applyPart } = board
     const isMobile = useIsMobile()
     const wide = useWindowWidth() >= SIDE_PANEL_MIN
@@ -76,11 +87,19 @@ function PartsList() {
     const [params, setParams] = useSearchParams()
     const location = useLocation()
     const openId = params.get("part")
+    const view = viewOf(params)
+    const showAll = () => setParams(prev => {
+        const next = new URLSearchParams(prev)
+        next.delete("view")
+        return next
+    }, { replace: true, state: location.state })
     const openPart = openId ? find(openId) ?? null : null
     const setOpenId = (id: string | null) => setParams(prev => {
         const next = new URLSearchParams(prev)
         if (id) next.set("part", id)
         else next.delete("part")
+        // Only a push's own link goes straight to the questions.
+        next.delete("questions")
         return next
     }, { replace: true, state: location.state })
     const setOpenIdRef = useRef(setOpenId)
@@ -138,7 +157,10 @@ function PartsList() {
         ...filters,
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
     }
-    const visible = filterParts(all, active)
+    const mine = all.filter(p => isMyPart(p, user.id))
+    // A part just moved on a row stays where it was until its Undo goes.
+    const visible = filterParts((view === "mine" ? mine : all).map(steps.placed), active)
+    const byId = new Map(all.map(p => [p.id, p]))
     const groups = groupParts(visible, sort)
     // Stage counts only where it's behind the button: on web it has its own control.
     const activeFilters = (isMobile && active.stage ? 1 : 0) + (active.process ? 1 : 0) + (active.subsystem ? 1 : 0)
@@ -158,7 +180,7 @@ function PartsList() {
 
     return (
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
-            <PartsViewSwitch />
+            <PartsViewSwitch parts={all} />
             <div className="flex flex-wrap items-center gap-2 md:gap-3">
                 <label className={`${CONTROL} flex-1 min-w-40 md:max-w-xs flex items-center gap-2 focus-within:ring-2 focus-within:ring-[var(--theme-text-contrast)]`}>
                     <Search size={16} className="shrink-0 theme-subtext-color" aria-hidden="true" />
@@ -175,7 +197,7 @@ function PartsList() {
                     </div>
                 )}
 
-                <button type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
+                <button ref={filterButton} type="button" onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen} aria-label={activeFilters > 0 ? `Filter, ${activeFilters} active` : "Filter"}
                     className={`${CONTROL} min-w-11 flex items-center justify-center gap-2 shrink-0 cursor-pointer ${focusRing}`}
                     style={activeFilters > 0 ? { borderColor: "var(--theme-text-contrast)", color: "var(--theme-text-contrast)" } : undefined}>
                     <SlidersHorizontal size={16} aria-hidden="true" />
@@ -226,7 +248,7 @@ function PartsList() {
             <PartBatch board={board} upload={upload} openId={openPart?.id ?? null} />
 
             <div className="flex items-start gap-5">
-                <div className="flex-1 min-w-0">
+                <div ref={list} {...keepFocus} className="flex-1 min-w-0">
                     {listLoading ? (
                         <div role="status" aria-label="Loading parts" className="flex flex-col gap-2">
                             {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
@@ -243,15 +265,23 @@ function PartsList() {
                                         </h2>
                                     </li>
                                 ),
-                                ...g.parts.map(p => <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)} />),
+                                ...g.parts.map(placed => {
+                                    const p = byId.get(placed.id)!
+                                    return (
+                                        <PartCard key={p.id} part={p} selected={openId === p.id} onOpen={() => open(openId === p.id ? null : p)}
+                                            steps={steps.any && !p.archived_at} step={<StepButton part={p} steps={steps} />} />
+                                    )
+                                }),
                             ])}
                         </ul>
                     ) : (
                         <div className="rounded-xl border theme-border theme-bg">
                             {filtering ? (
                                 <EmptyState variant="screen" title="No parts match" action={<Button variant="outlined" onClick={clearAll}>Clear filters</Button>} />
+                            ) : view === "mine" && all.length > 0 ? (
+                                <EmptyState variant="screen" title="None of these are yours" action={<Button variant="outlined" onClick={showAll}>Show all parts</Button>} />
                             ) : showArchived ? (
-                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={clearAll}>Show all parts</Button>} />
+                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={() => { clearAll(); showAll() }}>Show all parts</Button>} />
                             ) : (
                                 <EmptyState variant="screen" title="No parts yet" action={board.canEdit && <Button variant="outlined" onClick={() => setCreating(true)}>New part</Button>} />
                             )}

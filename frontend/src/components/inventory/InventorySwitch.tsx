@@ -1,49 +1,64 @@
 import { useEffect, useRef } from "react"
 import { useSearchParams } from "react-router-dom"
 import Notice from "@/components/ui/Notice"
+import { useOnboardedUser } from "@/contexts/authContext"
+import { useBootstrapped } from "@/contexts/bootstrapContext"
 import { needsOrder } from "@/lib/inventoryApi"
+import { isMyPart, type Part } from "@/lib/partsApi"
+import { viewOf, type PageView } from "@/lib/partsView"
 import { useInventory } from "@/lib/useInventory"
 import { focusRing } from "@/lib/uiClasses"
 
-const VIEWS = [{ value: "", label: "Parts" }, { value: "inventory", label: "Inventory" }]
+const VIEWS: { key: PageView; label: string }[] = [
+    { key: "mine", label: "Mine" }, { key: "all", label: "All parts" }, { key: "inventory", label: "Inventory" },
+]
 
-// Each view draws its own switch, so a pick has to hand focus on to the next one.
+// Each half draws its own switch, so a pick has to hand focus on to the next one.
 let picked = false
 
-/** Parts or Inventory: the two halves of the page, kept in the URL (`?view=inventory`). */
-export default function InventorySwitch({ toOrder }: {
+/** My parts, all parts or the inventory: one choice for the whole page. */
+export default function InventorySwitch({ toOrder, parts }: {
     /** How many things need ordering. */
     toOrder: number
+    /** The parts being counted; the last ones seen when left out. */
+    parts?: Part[]
 }) {
+    const user = useOnboardedUser()
+    const [known] = useBootstrapped<Part[] | null>("parts", null)
+    const counted = parts ?? known
+    const counts = { mine: counted?.filter(p => isMyPart(p, user.id)).length, all: counted?.length, inventory: toOrder || undefined }
     const [params, setParams] = useSearchParams()
-    const current = params.get("view") === "inventory" ? "inventory" : ""
+    const current = viewOf(params)
     const group = useRef<HTMLDivElement>(null)
     useEffect(() => {
         if (!picked) return
         picked = false
-        group.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus()
+        group.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus()
     }, [current])
-    const pick = (view: string) => setParams(prev => {
+    const pick = (view: PageView) => setParams(prev => {
         const next = new URLSearchParams(prev)
-        next.delete("part")
-        next.delete("item")
-        if (view) next.set("view", view)
-        else next.delete("view")
+        // What's open belongs to its own half.
+        if (view === "inventory") { next.delete("part"); next.delete("questions") } else next.delete("item")
+        if (view === "all") next.delete("view")
+        else next.set("view", view)
         return next
     }, { replace: true })
 
     return (
-        <div ref={group} role="group" aria-label="View" className="grid grid-cols-2 w-full md:w-72 rounded-lg border theme-outline theme-bg overflow-hidden">
+        <div ref={group} role="radiogroup" aria-label="Show" className="flex gap-1 p-1 rounded-xl border theme-border w-full md:w-auto md:self-start" style={{ background: "var(--theme-button-bg)" }}>
             {VIEWS.map(v => {
-                const on = v.value === current
-                const count = v.value === "inventory" ? toOrder : 0
+                const on = v.key === current
+                const count = counts[v.key]
                 return (
-                    <button key={v.label} type="button" aria-pressed={on} onClick={() => { if (!on) { picked = true; pick(v.value) } }}
-                        aria-label={count > 0 ? `${v.label}, ${count} to order` : undefined}
-                        className={`flex items-center justify-center gap-2 min-h-11 md:min-h-10 text-sm cursor-pointer focus-visible:ring-inset ${focusRing} ${on ? "font-semibold theme-text-contrast" : "theme-text"}`}
-                        style={on ? { background: "color-mix(in oklch, var(--theme-text-contrast) 16%, var(--theme-bg))" } : undefined}>
-                        {v.label}
-                        {count > 0 && <span className="text-xs font-bold theme-text-contrast">{count}</span>}
+                    <button key={v.key} type="button" role="radio" aria-checked={on} onClick={() => { if (!on) { picked = true; pick(v.key) } }}
+                        aria-label={v.key === "inventory" && count ? `${v.label}, ${count} to order` : undefined}
+                        className={`flex-1 md:flex-none min-h-11 md:min-h-9 relative before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] px-2 md:px-4 rounded-lg text-sm font-semibold whitespace-nowrap cursor-pointer ${focusRing}`}
+                        style={{
+                            background: on ? "var(--theme-bg)" : "transparent",
+                            color: on ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)",
+                            boxShadow: on ? "0 0 0 1px var(--theme-border)" : "none",
+                        }}>
+                        {v.label}{count !== undefined && <span className="font-normal opacity-80"> {count}</span>}
                     </button>
                 )
             })}
@@ -52,11 +67,11 @@ export default function InventorySwitch({ toOrder }: {
 }
 
 /** The switch as the parts list shows it, with a count that couldn't be saved. */
-export function PartsViewSwitch() {
+export function PartsViewSwitch({ parts }: { parts: Part[] }) {
     const { items, actionError, clearError } = useInventory()
     return (
         <>
-            <InventorySwitch toOrder={items.filter(needsOrder).length} />
+            <InventorySwitch toOrder={items.filter(needsOrder).length} parts={parts} />
             {actionError && (
                 <div className="sticky top-2 z-10">
                     <Notice onDismiss={clearError}>{actionError}</Notice>

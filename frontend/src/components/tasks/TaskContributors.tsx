@@ -7,7 +7,7 @@ import { compactButtonClass, focusRing, typeH2 } from "@/lib/uiClasses"
 const detailLabelClass = `${typeH2} theme-subtext-color`
 
 export interface ContributorsSectionProps {
-    task: Task
+    task: Pick<Task, "assignee_id" | "contributors" | "status">
     canAssign: boolean
     readOnly: boolean
     currentUserId: string
@@ -35,6 +35,9 @@ export default function ContributorsSection({ task, canAssign, readOnly, current
     // that's guaranteed to fail.
     const contributorsAllowed = !readOnly && !!task.assignee_id && task.status !== "done"
     const showAddContributor = contributorsAllowed && (canAssign ? addOtherOptions.length > 0 : (!isAssignee && !isContributor))
+
+    // A heading over nothing says nothing.
+    if (task.contributors.length === 0 && !showAddContributor) return null
 
     return (
         <div className="flex flex-col gap-2">

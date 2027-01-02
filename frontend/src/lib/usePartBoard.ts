@@ -22,6 +22,8 @@ export interface PartBoard {
     loadArchived: () => Promise<void>
     archivedError: string | null
     loading: boolean
+    /** The first fetch has come back, so the list is more than an old copy. */
+    answered: boolean
     loadError: string | null
     retryLoad: () => Promise<void>
     actionError: string | null
@@ -40,8 +42,8 @@ export interface PartBoard {
     applyPart: (part: Part | PartWithTasks) => void
     /** Runs a mutation, applies the returned part, routes failure to actionError. True when it worked. */
     runAction: (fn: () => Promise<Part>) => Promise<boolean>
-    /** Moves the stage and/or sets the made count. A 409 also refreshes the list. */
-    progress: (part: Part, change: ProgressChange) => Promise<void>
+    /** Moves the stage and/or sets the made count; the part as it is then, or null if it failed. A 409 also refreshes the list. */
+    progress: (part: Part, change: ProgressChange) => Promise<Part | null>
     /** Confirms through the shared dialog first. */
     archive: (part: Part) => Promise<void>
     restore: (part: Part) => Promise<void>
@@ -65,6 +67,7 @@ export function usePartBoard(): PartBoard {
     const [extras, setExtras] = useState<Record<string, Part>>({})
     const [loading, setLoading] = useState(seeded === null)
     const [loadError, setLoadError] = useState<string | null>(null)
+    const [answered, setAnswered] = useState(false)
     const [actionError, setActionError] = useState<string | null>(null)
 
     const hasParts = useRef(seeded !== null)
@@ -102,6 +105,7 @@ export function usePartBoard(): PartBoard {
             // A failed refresh keeps what's already shown.
             if (!hasParts.current) setLoadError("Couldn't load parts.")
         }
+        setAnswered(true)
         setLoading(false)
     }, [setSeeded, fetchCurrent])
 
@@ -153,9 +157,10 @@ export function usePartBoard(): PartBoard {
     const applyPart = useCallback((updated: Part | PartWithTasks) => {
         changes.current++
         // GET /parts/{id} adds the tasks and files; the list doesn't hold them.
-        const part: Part & { tasks?: unknown; files?: unknown } = { ...updated }
+        const part: Part & { tasks?: unknown; files?: unknown; handoffs?: unknown } = { ...updated }
         delete part.tasks
         delete part.files
+        delete part.handoffs
         const archived = part.archived_at !== null
         const without = (list: Part[]) => list.filter(p => p.id !== part.id)
         const upsert = (list: Part[]) => list.some(p => p.id === part.id)
@@ -194,25 +199,25 @@ export function usePartBoard(): PartBoard {
         return offline
     }
 
-    async function attempt(fn: () => Promise<Part>, fallback: string): Promise<boolean> {
-        if (blockedOffline()) return false
+    async function attempt(fn: () => Promise<Part>, fallback: string): Promise<Part | null> {
+        if (blockedOffline()) return null
         setActionError(null)
         try {
-            applyPart(await fn())
-            return true
+            const part = await fn()
+            applyPart(part)
+            return part
         } catch (err) {
             setActionError(failMessage(err, fallback))
             // Someone else got there first: show what they did.
             if ((err as { status?: number }).status === 409) void refreshSilently()
-            return false
+            return null
         }
     }
 
-    const runAction = (fn: () => Promise<Part>) => attempt(fn, "Couldn't update the part.")
+    const runAction = async (fn: () => Promise<Part>) => await attempt(fn, "Couldn't update the part.") !== null
 
-    async function progress(part: Part, change: ProgressChange) {
-        await attempt(() => progressPart(part.id, part.stage, change), "Couldn't update the part.")
-    }
+    const progress = (part: Part, change: ProgressChange) =>
+        attempt(() => progressPart(part.id, part.stage, change), "Couldn't update the part.")
 
     async function archive(part: Part) {
         if (blockedOffline()) return
@@ -233,7 +238,7 @@ export function usePartBoard(): PartBoard {
 
     return {
         parts, archivedParts, loadArchived, archivedError,
-        loading, loadError, retryLoad: load, actionError, setActionError,
+        loading, answered, loadError, retryLoad: load, actionError, setActionError,
         offline,
         canView: allowed("parts.view"), canEdit: allowed("parts.edit"), canMake: allowed("parts.make"), canRelease: allowed("parts.release"),
         find, applyPart, runAction, progress, archive, restore, refreshSilently,

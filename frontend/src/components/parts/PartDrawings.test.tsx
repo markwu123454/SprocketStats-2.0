@@ -40,12 +40,12 @@ const part = (): Part => {
     const main = files.find(f => f.kind === "pdf" && f.main)
     return {
         id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "General", material: null, process: null,
-        notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0,
+        notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", designer_id: null, designer_name: null, designer_picture: null, maker_id: null, maker_name: null, maker_picture: null, contributors: [], note_count: 0, created_by: "u1", created_by_name: "Maya", task_count: 0,
         drawing: main ? drawingOf(main) : null, archived_at: null, created_at: "2026-10-03T12:00:00Z",
         updated_at: `2026-10-03T12:00:${String(version).padStart(2, "0")}Z`, ...over,
     }
 }
-const detail = (): PartWithTasks => ({ ...part(), tasks: [], files })
+const detail = (): PartWithTasks => ({ ...part(), tasks: [], files, handoffs: [] })
 
 let root: Root
 let host: HTMLElement

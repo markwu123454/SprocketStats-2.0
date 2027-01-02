@@ -157,24 +157,30 @@ The suite has no Postgres. Run the migration twice on a disposable database, or 
 | `src/components/parts/PartCard.tsx` | One row or card |
 | `src/components/parts/PartDetail.tsx` | Facts, progress controls and linked tasks |
 | `src/components/parts/PartFormSheet.tsx` | Create and edit |
-| `src/components/parts/PartPicker.tsx` | Search and multi-select, with "Create part" |
+| `src/components/parts/PartSearch.tsx` | Type to link a part, or make one, without leaving the field |
+| `src/components/parts/StepButton.tsx` | A row's one next step, then Undo |
 | `src/components/parts/TaskParts.tsx` | The Parts section of a task |
 
 ### Parts page
 - Seed from `useBootstrapped("parts", null)`, then refresh, as the task board does.
 - Search name and part number. Filter by stage, process and subsystem.
 - The season never appears on screen. The server fills it in.
-- `/parts?part=<id>` opens that part, so tasks and notifications can link to it.
+- `/parts?part=<id>` opens that part, so tasks and notifications can link to it. `&questions=1` scrolls to its questions.
 - Offline shows saved parts with every write control hidden.
 - The quick create form needs only a name. Number, material, process and the rest are optional.
 
 ### Tasks
 - `TaskDetail.tsx`: a Parts section between contributors and notes. Tapping a part opens its details without leaving the task.
-- `TaskFormSheet.tsx`, create mode: an optional Parts field using `PartPicker`, sent as `part_ids`. Include it in the dirty check.
-- `PartPicker`: "Create part" appears only with `parts.edit`. The new part is selected immediately. Cancelling the task keeps the part.
+- `TaskFormSheet.tsx`, create mode: under the Parts switch, the same field as a task's details, sent as `part_ids`. Include it in the dirty check. New names are only made when the task is saved, so discarding leaves no parts; after a partial failure the ones made stay chosen.
+- `PartSearch`: "Link part" opens one field in place. Choosing a match links it at once; with `parts.edit` the last choice is `Create "<text>"`, which makes and links. Enter takes an exact name first, otherwise Create, otherwise the top match. It stays open for the next one; Esc or Done closes it.
+- A new part takes the task's area as its subsystem, unless the area is General.
+- Each part row, here and on the Parts page, has its one next step as a button for people who may take it, then Undo for 6 seconds. The row stays where it is until Undo goes.
+- "Mark all ready" shows with two or more parts in design and `parts.edit`.
+- When all of a to do or in progress task's parts are made, someone who may change its status is offered "Send to review". Never automatic.
+- The made count moves the stage: the first one on a ready part starts making, reaching the needed number marks it made, and dropping below it goes back to making. Never to or from design or installed.
 - `TaskCard.tsx`: show "3 of 5 parts" when `part_count > 0`, otherwise nothing.
 - Moving a task to review with unfinished parts asks for confirmation through `confirmDialog`. Cover `TaskDetail` and any other control that sends `status: "review"`, except the shop board.
-- A part's details can add it to tasks and remove it, finished tasks included.
+- A part's details can add it to tasks (one tap each) and remove it, finished tasks included.
 - After a part is linked, unlinked or progressed, refresh the affected task counts.
 
 ### Navigation
@@ -196,7 +202,8 @@ Add the `/parts` route in `App.tsx` under `PermGuard perm="parts.view"`. Update 
 
 ### Tests
 - `navTabs.test.ts`: every row above, never more than five bar tabs, and both tabs in the sidebar and Dashboard list for CAD
-- Picker: select several, create and auto-select, no create button without `parts.edit`
+- Linking: Enter order, create and link, a failure halfway, no Create without `parts.edit`
+- Row steps: permissions, double taps, Undo, offline
 - Task create sends `part_ids`; the review warning can be cancelled or confirmed
 - Read-only and offline states hide writes
 
@@ -280,7 +287,13 @@ Every part has two people: its designer and its maker. Either can be nobody, and
 - `POST /parts/{id}/handoff`: `{role, user_id, expected_user_id, note?}`. A null `user_id` sets the role free.
 - `POST /parts/{id}/contributors` and `DELETE /parts/{id}/contributors/{user_id}`; `me` works.
 - `GET`, `POST /parts/{id}/notes` and `DELETE /parts/{id}/notes/{note_id}`.
-- `GET /parts/people` lists who can be chosen.
+- `GET /parts/people` lists who can be chosen, with each one's subteam.
+
+### Screens
+- A part's details: "Designed by" and "Made by", each with Hand off, Take over and Set free. With nobody making it: "I'm making this" and "Assign".
+- "Ask <designer>" goes to the questions at the end of the details. A question's push opens there too.
+- Undoing "Start making" also takes the maker off again, if starting put them there.
+- Rows show the maker's picture. The Parts page has Mine and All.
 
 ---
 
@@ -306,8 +319,8 @@ Do we have it, where is it, and what do we need to order: bought things, stock m
 - `POST /parts/{id}/spares`: `{quantity}`, for a made or installed part. Part JSON carries `inventory: {id, quantity} | null`.
 
 ### Screen
-- A Parts / Inventory switch on the Parts page (`?view=inventory`, `?item=<id>`), with a count of what needs ordering.
-- Rows have - and +; quick presses send one request. Needs ordering (with Ordered) comes first, then On the way (with Arrived, no +), then the rest.
+- One switch on the Parts page: Mine, All parts, Inventory (`?view=mine`, `?view=inventory`, `?item=<id>`), with a count of what needs ordering.
+- Rows have - and +; quick presses send one request. Needs ordering (with Mark ordered) comes first, then On the way (with Arrived, no +), then the rest.
 - Rows hold their places while the list is in use, so a press that changes a row's group never slides another under the finger.
 - One search over name and location. A name nothing matches can be added at once.
 - A made part with more made than needed offers to put the spares in, then shows how many are there.

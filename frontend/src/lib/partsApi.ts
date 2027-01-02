@@ -1,6 +1,6 @@
 // Typed client for the `/parts` router and a task's parts, in the style of `tasksApi.ts`.
 
-import { apiFetch, type TaskStatus } from "@/lib/tasksApi"
+import { apiFetch, type Person, type TaskNote, type TaskStatus } from "@/lib/tasksApi"
 
 export type PartStage = "design" | "ready" | "making" | "made" | "installed"
 export type PartProcess = "cnc_router" | "mill" | "lathe" | "laser" | "print_3d" | "manual" | "other"
@@ -9,7 +9,7 @@ export type PartProcess = "cnc_router" | "mill" | "lathe" | "laser" | "print_3d"
 export const STAGES: PartStage[] = ["design", "ready", "making", "made", "installed"]
 export const STAGE_LABEL: Record<PartStage, string> = {
     design: "In design",
-    ready: "Ready to make",
+    ready: "Ready",
     making: "Making",
     made: "Made",
     installed: "Installed",
@@ -39,6 +39,18 @@ export interface Part {
     source: "manual" | "solidworks"
     created_by: string | null
     created_by_name: string | null
+    /** "Designed by" and "Made by": one person or nobody each, and they may be the same. */
+    designer_id: string | null
+    designer_name: string | null
+    designer_picture: string | null
+    maker_id: string | null
+    maker_name: string | null
+    maker_picture: string | null
+    /** Helping with the making. */
+    contributors: Person[]
+    note_count: number
+    /** Moves when one is added or deleted, even if the count comes out the same. */
+    last_note_id?: string | null
     task_count: number
     /** Its spares on the shelf, if there is an item for them. */
     inventory?: { id: string; quantity: number } | null
@@ -67,7 +79,31 @@ export interface PartWithTasks extends Part {
     tasks: { id: string; title: string; status: TaskStatus }[]
     /** The one made main last comes first. */
     files: PartFile[]
+    /** Changes of designer or maker, newest first. */
+    handoffs: PartHandoff[]
 }
+
+export type PartRole = "designer" | "maker"
+
+export interface PartHandoff {
+    id: string
+    role: PartRole
+    kind: "free" | "claimed" | "took" | "handed"
+    from_name: string | null
+    to_name: string | null
+    by_name: string | null
+    note: string | null
+    created_at: string
+}
+
+/** Someone who can be put on a part. */
+export interface PartPerson {
+    id: string
+    display_name: string
+    subteam: string | null
+}
+
+export type PartNote = Omit<TaskNote, "task_id"> & { part_id: string }
 
 export interface PartsConfig {
     uploads_enabled: boolean
@@ -118,6 +154,11 @@ export function filterParts(parts: Part[], f: PartFilters): Part[] {
         (!f.stage || p.stage === f.stage) &&
         (!f.process || (p.process ?? "none") === f.process) &&
         (!f.subsystem || p.subsystem === f.subsystem))
+}
+
+/** Whether they design it, make it or help make it. */
+export function isMyPart(part: Part, userId: string): boolean {
+    return part.designer_id === userId || part.maker_id === userId || part.contributors.some(c => c.id === userId)
 }
 
 export function isPartDone(part: Pick<Part, "stage">): boolean {
@@ -171,6 +212,38 @@ export function archivePart(id: string): Promise<Part> {
 
 export function restorePart(id: string): Promise<Part> {
     return post<Part>(`/parts/${id}/restore`)
+}
+
+export function fetchPartPeople(): Promise<PartPerson[]> {
+    return apiFetch<PartPerson[]>("/parts/people")
+}
+
+/** Gives a role to someone, or to nobody. 409 when `expectedUserId` no longer holds it. */
+export function handOffPart(id: string, role: PartRole, userId: string | null, expectedUserId: string | null, note?: string): Promise<Part> {
+    return post<Part>(`/parts/${id}/handoff`, { role, user_id: userId, expected_user_id: expectedUserId, ...(note ? { note } : {}) })
+}
+
+/** Omit `userId` to join; adding someone else needs `parts.release`. */
+export function addPartHelper(id: string, userId?: string): Promise<Part> {
+    return post<Part>(`/parts/${id}/contributors`, userId ? { user_id: userId } : undefined)
+}
+
+/** `"me"` leaves. */
+export function removePartHelper(id: string, userId: string): Promise<Part> {
+    return apiFetch<Part>(`/parts/${id}/contributors/${userId}`, { method: "DELETE" })
+}
+
+/** Oldest first. */
+export function fetchPartNotes(partId: string): Promise<PartNote[]> {
+    return apiFetch<PartNote[]>(`/parts/${partId}/notes`)
+}
+
+export function addPartNote(partId: string, body: string): Promise<PartNote> {
+    return post<PartNote>(`/parts/${partId}/notes`, { body })
+}
+
+export function deletePartNote(partId: string, noteId: string): Promise<void> {
+    return apiFetch<void>(`/parts/${partId}/notes/${noteId}`, { method: "DELETE" })
 }
 
 /** A task's parts, oldest link first. */

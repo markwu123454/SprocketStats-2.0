@@ -97,7 +97,7 @@ export default function ItemRow({ item, group, inventory, selected, entering, pl
                     <button type="button" data-action
                         aria-label={undo ? `Undo ordering ${item.name}` : coming ? `${item.name} arrived` : `Mark ${item.name} ordered`}
                         className={`${compactButtonClass} border theme-outline theme-text-contrast`} onClick={press}>
-                        {undo ? "Undo" : coming ? "Arrived" : "Ordered"}
+                        {undo ? "Undo" : coming ? "Arrived" : "Mark ordered"}
                     </button>
                 </div>
             )}
