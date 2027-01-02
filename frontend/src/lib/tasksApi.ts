@@ -106,6 +106,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     return res.json() as Promise<T>
 }
 
+/** Window event: tasks changed by something that can no longer tell the open task board itself. */
+export const TASKS_CHANGED = "tasks-changed"
+
 /** Every task, or only those linked to `eventKey`. */
 export function fetchTasks(eventKey?: string): Promise<Task[]> {
     return apiFetch<Task[]>(eventKey ? `/tasks?event_key=${encodeURIComponent(eventKey)}` : "/tasks")

@@ -77,3 +77,6 @@ export const menuRowClass =
 
 /** Inline style for the current row in navigation (the sidebar): the button colour at 18%. */
 export const navActiveTint = {background: "color-mix(in oklch, var(--theme-button-bg) 18%, transparent)"} as const
+
+/** For a button waiting on a save: a disabled one loses focus, so it only says it is (aria-disabled). */
+export const waitingClass = "aria-disabled:opacity-40 aria-disabled:hover:opacity-40 aria-disabled:cursor-not-allowed"

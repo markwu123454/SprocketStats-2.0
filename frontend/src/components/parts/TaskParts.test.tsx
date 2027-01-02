@@ -242,13 +242,21 @@ describe("a task's parts", () => {
         expect(find("Restore")).toHaveLength(1)
     })
 
-    it("has no controls for someone who isn't on the task, and nothing at all when it has no parts", async () => {
+    it("lets a member with no connection to the task add and unlink", async () => {
         mocks.fetchTaskParts.mockResolvedValue([plate, shaft])
-        await detail(task(linked), makeBoard({ canChangeStatus: () => false }))
+        await detail(task({ ...linked, assignee_id: "u2" }), makeBoard({ canChangeStatus: () => false }))
+        expect(find("Add parts")).toHaveLength(1)
+        expect(find("Unlink Gearbox plate")).toHaveLength(1)
+    })
+
+    it("has no controls for someone who only views, and nothing at all when it has no parts", async () => {
+        mocks.perms = { parts: { view: true }, tasks: { view: true } }
+        mocks.fetchTaskParts.mockResolvedValue([plate, shaft])
+        await detail(task(linked), makeBoard({ canChangeStatus: () => false, readOnly: true }))
         expect(document.body.textContent).toContain("Gearbox plate")
         expect(find("Add parts")).toHaveLength(0)
         expect(find("Unlink Gearbox plate")).toHaveLength(0)
-        await detail(task(), makeBoard({ canChangeStatus: () => false }))
+        await detail(task(), makeBoard({ canChangeStatus: () => false, readOnly: true }))
         expect(document.body.textContent).not.toContain("Parts")
     })
 

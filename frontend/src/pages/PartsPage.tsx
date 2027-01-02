@@ -115,18 +115,16 @@ export default function PartsPage() {
     const source = showArchived ? board.archivedParts : board.parts
     const all = source ?? []
     const subsystems = [...new Set(all.map(p => p.subsystem))].sort((a, b) => a.localeCompare(b))
-    const seasons = [...new Set(all.map(p => String(p.season)))].sort().reverse()
     // A filter on a value that's no longer in the list would hide everything, with nothing to show why.
     const active: PartFilters = {
         ...filters,
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
-        season: seasons.length > 1 && seasons.includes(filters.season) ? filters.season : "",
     }
     const visible = filterParts(all, active)
     // Stage counts only where it's behind the button: on web it has its own control.
     const activeFilters = (isMobile && active.stage ? 1 : 0) + (active.process ? 1 : 0) + (active.subsystem ? 1 : 0)
-        + (active.season ? 1 : 0) + (showArchived ? 1 : 0)
-    const filtering = active.query.trim() !== "" || !!(active.stage || active.process || active.subsystem || active.season)
+        + (showArchived ? 1 : 0)
+    const filtering = active.query.trim() !== "" || !!(active.stage || active.process || active.subsystem)
     const clearAll = () => { setFilters(NO_FILTERS); setWantArchived(false) }
 
     const listLoading = showArchived ? board.archivedParts === null && !board.archivedError : loading
@@ -169,12 +167,6 @@ export default function PartsPage() {
                         <Dropdown value={active.subsystem} onChange={v => set({ subsystem: v })} label="Subsystem" triggerClassName={`${CONTROL} w-full`}
                             options={[{ value: "", label: "All subsystems" }, ...subsystems.map(s => ({ value: s, label: s }))]} />
                     </div>
-                    {seasons.length > 1 && (
-                        <div className="w-full sm:w-40">
-                            <Dropdown value={active.season} onChange={v => set({ season: v })} label="Season" triggerClassName={`${CONTROL} w-full`}
-                                options={[{ value: "", label: "All seasons" }, ...seasons.map(s => ({ value: s, label: s }))]} />
-                        </div>
-                    )}
                     {board.canRelease && (
                         <label className="flex items-center gap-2 text-sm theme-text cursor-pointer min-h-11">
                             <Checkbox checked={showArchived} onChange={() => setWantArchived(v => !v)} />

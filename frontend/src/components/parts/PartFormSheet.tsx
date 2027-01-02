@@ -18,12 +18,6 @@ const PROCESS_OPTIONS = [
     ...Object.entries(PROCESS_LABEL).map(([value, label]) => ({ value, label })),
 ]
 
-/** The season the server gives a new part: this year, or the next from September on. */
-function currentSeason(): number {
-    const now = new Date()
-    return now.getMonth() >= 8 ? now.getFullYear() + 1 : now.getFullYear()
-}
-
 const wholeIn = (text: string, min: number, max: number) => {
     const n = Number(text)
     return text.trim() !== "" && Number.isInteger(n) && n >= min && n <= max
@@ -45,27 +39,23 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
     const id = useId()
     const nameRef = useRef<HTMLInputElement>(null)
     const qtyRef = useRef<HTMLInputElement>(null)
-    const seasonRef = useRef<HTMLInputElement>(null)
     const [name, setName] = useState(part?.name ?? initialName)
     const [number, setNumber] = useState(part?.part_number ?? "")
     const [qty, setQty] = useState(String(part?.qty_needed ?? 1))
     const [subsystem, setSubsystem] = useState(part && part.subsystem !== "General" ? part.subsystem : "")
     const [process, setProcess] = useState<string>(part?.process ?? "")
     const [material, setMaterial] = useState(part?.material ?? "")
-    const [openedSeason] = useState(() => String(part?.season ?? currentSeason()))
-    const [season, setSeason] = useState(openedSeason)
     const [notes, setNotes] = useState(part?.notes ?? "")
     // A new part needs only a name; the rest is behind a disclosure.
     const [more, setMore] = useState(mode === "edit")
     const [submitting, setSubmitting] = useState(false)
     const [checked, setChecked] = useState(false)
     const [saveError, setSaveError] = useState<string | null>(null)
-    const dirty = useIsDirty({ name, number, qty, subsystem, process, material, season, notes })
+    const dirty = useIsDirty({ name, number, qty, subsystem, process, material, notes })
     const confirmDiscard = useDiscardGuard(dirty)
 
     const nameError = checked && !name.trim() ? "Give the part a name." : null
     const qtyError = checked && !wholeIn(qty, 1, 100000) ? "Enter a whole number, 1 or more." : null
-    const seasonError = checked && !wholeIn(season, 1992, 2100) ? "Enter a year." : null
     const subsystems = [...new Set(board.parts.map(p => p.subsystem).filter(s => s !== "General"))].sort((a, b) => a.localeCompare(b))
 
     const values = () => ({
@@ -75,7 +65,6 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
         subsystem: subsystem.trim() || null,
         process: (process || null) as PartProcess | null,
         material: material.trim() || null,
-        season: Number(season),
         notes: notes.trim() || null,
     })
     // What the form opened with: `part` moves on under it as other people make changes.
@@ -87,14 +76,13 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
         e.stopPropagation()
         if (submitting) return
         const badQty = !wholeIn(qty, 1, 100000)
-        const badSeason = !wholeIn(season, 1992, 2100)
-        if (!name.trim() || badQty || badSeason) {
+        if (!name.trim() || badQty) {
             // Rendered at once, so a field behind "More details" is there to take focus.
             flushSync(() => {
                 setChecked(true)
-                if (badQty || badSeason) setMore(true)
+                if (badQty) setMore(true)
             })
-            const first = !name.trim() ? nameRef : badQty ? qtyRef : seasonRef
+            const first = !name.trim() ? nameRef : qtyRef
             first.current?.focus()
             return
         }
@@ -103,7 +91,6 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
         try {
             if (mode === "create") {
                 const input: CreatePartInput = values()
-                if (season === openedSeason) delete input.season
                 const created = await createPart(input)
                 board.applyPart(created)
                 onCreated?.(created)
@@ -179,16 +166,9 @@ export default function PartFormSheet({ mode, part, board, onClose, initialName 
                         <Field label="Process (optional)">
                             <Dropdown value={process} onChange={setProcess} options={PROCESS_OPTIONS} triggerClassName={inputClass} label="Process" />
                         </Field>
-                        <div className="grid grid-cols-2 items-end gap-4">
-                            <Field label="Material (optional)" htmlFor={`${id}-material`}>
-                                <input id={`${id}-material`} value={material} onChange={e => setMaterial(e.target.value)} maxLength={100} className={`${inputClass} w-full`} />
-                            </Field>
-                            <Field label="Season" htmlFor={`${id}-season`}>
-                                <input id={`${id}-season`} ref={seasonRef} type="number" inputMode="numeric" value={season} onChange={e => setSeason(e.target.value)}
-                                    {...invalid(seasonError, `${id}-season-error`)} className={`${inputClass} w-full`} />
-                            </Field>
-                            {seasonError && <div className="col-start-2 -mt-2">{error(seasonError, `${id}-season-error`)}</div>}
-                        </div>
+                        <Field label="Material (optional)" htmlFor={`${id}-material`}>
+                            <input id={`${id}-material`} value={material} onChange={e => setMaterial(e.target.value)} maxLength={100} className={`${inputClass} w-full`} />
+                        </Field>
                         <Field label="Notes (optional)" htmlFor={`${id}-notes`}>
                             <textarea id={`${id}-notes`} value={notes} onChange={e => setNotes(e.target.value)} maxLength={5000} rows={4} className={`${inputClass} w-full`} />
                         </Field>

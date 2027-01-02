@@ -40,6 +40,7 @@ const spacer = part({ id: "p2", name: "Spacer", part_number: null, subsystem: "G
 const VIEWER = { parts: { view: true } }
 const CAD = { parts: { view: true, edit: true } }
 const MAKER = { parts: { view: true, edit: true, make: true } }
+const MAKE_ONLY = { parts: { view: true, edit: false, make: true, release: false } }
 const CAPTAIN = { parts: { view: true, edit: true, make: true, release: true } }
 
 let root: Root
@@ -289,11 +290,14 @@ describe("stage and count", () => {
     }
 
     it.each([
-        ["a maker, part in design", MAKER, "design", null, null],
-        ["a maker, part ready", MAKER, "ready", "Start making", ["Ready to make", "Making", "Made", "Installed"]],
+        ["someone who only makes, part in design", MAKE_ONLY, "design", null, null],
+        ["someone who only makes, part ready", MAKE_ONLY, "ready", "Start making", ["Ready to make", "Making", "Made", "Installed"]],
+        ["a maker, part in design", MAKER, "design", "Mark ready to make", ["In design", "Ready to make", "Making", "Made", "Installed"]],
+        ["a CAD member, part in design", CAD, "design", "Mark ready to make", ["In design", "Ready to make"]],
+        ["a CAD member, part ready", CAD, "ready", null, ["In design", "Ready to make"]],
         ["a captain, part in design", CAPTAIN, "design", "Mark ready to make", ["In design", "Ready to make", "Making", "Made", "Installed"]],
-        ["a CAD member", CAD, "making", null, null],
-        ["a maker, part installed", MAKER, "installed", null, ["Ready to make", "Making", "Made", "Installed"]],
+        ["a CAD member, part being made", CAD, "making", null, null],
+        ["a maker, part installed", MAKER, "installed", null, ["In design", "Ready to make", "Making", "Made", "Installed"]],
     ] as const)("offers %s the right moves", async (_, who, stage, next, moves) => {
         await stageMenu(who, stage)
         for (const label of ["Mark ready to make", "Start making", "Mark made", "Mark installed"]) {
@@ -372,15 +376,22 @@ describe("create, edit, archive", () => {
     })
 
     it("keeps a duplicate number in the sheet", async () => {
-        mocks.createPart.mockRejectedValue(Object.assign(new Error("That part number is already used this season"), { status: 409 }))
+        mocks.createPart.mockRejectedValue(Object.assign(new Error("Another part already has that number"), { status: 409 }))
         await renderPage()
         await click("New part")
         await type(labelled("Name"), "Hub")
         await click("More details")
         await type(labelled("Part number (optional)"), "3473-27-101")
         await click("Create part")
-        expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("already used this season")
+        expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("already has that number")
         expect(labelled("Name").value).toBe("Hub")
+    })
+
+    it("leaves no empty section on a part with only a name", async () => {
+        mocks.fetchParts.mockResolvedValue([spacer])
+        await renderPage("/parts?part=p2")
+        expect(panel()!.textContent).toContain("Spacer")
+        expect([...panel()!.querySelectorAll("div.grid")].filter(g => !g.textContent)).toHaveLength(0)
     })
 
     it("saves only what an edit changed", async () => {
@@ -410,16 +421,16 @@ describe("create, edit, archive", () => {
     it("moves focus to the first invalid field, opening More details again for it", async () => {
         await renderPage()
         await click("New part")
-        await type(labelled("Name"), "Hub")
         await click("More details")
-        await type(labelled("Season"), "12")
+        // The season is the server's business: nobody is asked for it or shown it.
+        expect(dialog()!.textContent).not.toMatch(/season/i)
         await type(labelled("Quantity needed"), "")
         await click("More details")
         await click("Create part")
-        expect(document.activeElement).toBe(labelled("Quantity needed"))
-        await type(labelled("Quantity needed"), "2")
+        expect(document.activeElement).toBe(labelled("Name"))
+        await type(labelled("Name"), "Hub")
         await click("Create part")
-        expect(document.activeElement).toBe(labelled("Season"))
+        expect(document.activeElement).toBe(labelled("Quantity needed"))
     })
 
     it("doesn't submit a form it was opened from", async () => {
