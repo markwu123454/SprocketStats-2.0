@@ -213,7 +213,7 @@ def notify_task_assigned(task, assignee_id: str, actor: dict, as_contributor: bo
     body = f"{who} {verb} “{task['title']}”"
     if task["due_date"]:
         body += f" · due {_short_date(task['due_date'])}"
-    queue_push_later([assignee_id], "task_assigned", "New task", body, "/tasks", f"task-{task['id']}")
+    queue_push_later([assignee_id], "task_assigned", "New task", body, f"/tasks?task={task['id']}", f"task-{task['id']}")
 
 
 def _queue_part_push(part, user_id: str, title: str, body: str) -> None:

@@ -49,6 +49,9 @@ registerRoute(
         !isDrawingDownload(url),
     new NetworkFirst({
         cacheName: "html-cache",
+        // The page is the same whatever follows the "?", so a notification's
+        // link to one task or part opens offline too.
+        plugins: [{cacheKeyWillBeUsed: async ({request}) => request.url.replace(/[?#].*$/, "")}],
     })
 );
 
