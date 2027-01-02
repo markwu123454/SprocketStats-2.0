@@ -5,7 +5,7 @@ import Button from "@/components/ui/Button"
 import Dropdown from "@/components/ui/Dropdown"
 import FileButton from "@/components/parts/FileButton"
 import UploadRow from "@/components/parts/UploadRow"
-import { stemOf } from "@/lib/drawingNames"
+import { numberFrom, stemOf } from "@/lib/drawingNames"
 import { createPart, type Part } from "@/lib/partsApi"
 import { failMessage } from "@/lib/taskFormat"
 import { useFileDrop } from "@/lib/useFileDrop"
@@ -18,9 +18,6 @@ const ORDER = { unmatched: 0, failed: 0, uploading: 1, queued: 1, done: 2 }
 
 /** A row's choice to make a part for the file. */
 const CREATE = "create"
-
-// A part number as the team writes them: groups of digits joined by dashes.
-const NUMBER = /^\d+(-\d+)+$/
 
 const stem = (item: UploadItem) => stemOf(item.file.name).toLowerCase()
 
@@ -73,7 +70,7 @@ export default function PartBatch({ board, upload, openId }: {
         const keys = sameName(item)
         try {
             // A name that is a number is saved as one too, so the next file finds it.
-            const part = await createPart({ name, part_number: NUMBER.test(name) ? name : null })
+            const part = await createPart({ name, part_number: numberFrom(name) })
             board.applyPart(part)
             assignUploads(keys, part.id)
         } catch (err) {

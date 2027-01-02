@@ -15,6 +15,18 @@ export function stemOf(filename: string): string {
     return (dot > 0 ? filename.slice(0, dot) : filename).trim()
 }
 
+/** A part number as the team writes them: groups of digits joined by dashes. */
+const NUMBER = /^\d+(-\d+)+$/
+/** The number to save a part named after a file under, so the next file finds it. */
+export const numberFrom = (name: string) => NUMBER.test(name) ? name : null
+
+/** Some part goes by this file's name, even if which one isn't clear. */
+export function isNamed(filename: string, parts: Part[]): boolean {
+    const stem = stemOf(filename)
+    const tries = [stem, stem.replace(ENDING, "").trim()].map(t => t.toLowerCase()).filter(Boolean)
+    return parts.some(p => [p.part_number, p.name].some(v => !!v && tries.includes(v.trim().toLowerCase())))
+}
+
 /** The live part a file is for, going by its name: a part number first, then a part's name. */
 export function matchDrawing(filename: string, parts: Part[]): DrawingMatch {
     const stem = stemOf(filename)

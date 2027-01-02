@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useLocation } from "react-router-dom"
+import { useLocation, useSearchParams } from "react-router-dom"
 import { ChevronDown, ChevronRight, Plus, Search, SlidersHorizontal, X } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Checkbox from "@/components/ui/Checkbox"
@@ -57,8 +57,10 @@ export default function TasksPage() {
     const windowWidth = useWindowWidth()
     const wide = windowWidth >= SIDE_PANEL_MIN
 
-    // Links can open a task (`taskId`) or a view: the dashboard's "Your tasks" sends who "me".
+    // Links can open a task (`taskId`, or `?task=<id>` from a push) or a view: the dashboard's "Your tasks" sends who "me".
     const linked = useLocation().state as TasksPageState | null
+    const [params, setParams] = useSearchParams()
+    const wantedId = params.get("task") ?? linked?.taskId
     const [view, setView] = useState<View>(linked?.who && linked.who !== "me" ? "all" : "mine")
     const [bucket, setBucket] = useState(linked?.bucket ?? "all")
     const [query, setQuery] = useState("")
@@ -86,20 +88,33 @@ export default function TasksPage() {
     }
 
     // A linked task opens once the board has loaded, in the All view so no filter hides it.
-    const linkHandled = useRef(false)
+    const linkHandled = useRef<string | null>(null)
+    const linkAsked = useRef<string | null>(null)
     useEffect(() => {
-        if (linkHandled.current || loading || !linked?.taskId) return
-        linkHandled.current = true
-        const task = tasks.find(t => t.id === linked.taskId)
-        if (!task) return
+        if (!wantedId) { linkHandled.current = null; return }
+        if (loading || linkHandled.current === wantedId) return
+        const task = tasks.find(t => t.id === wantedId)
+        if (!task) {
+            // Newer than the list, when a push was tapped with the page already open.
+            if (linkAsked.current !== wantedId) void board.refreshTasksSilently()
+            linkAsked.current = wantedId
+            return
+        }
+        linkHandled.current = wantedId
+        // So closing it and reloading doesn't bring it back, and the next push for it works.
+        if (params.has("task")) setParams(prev => {
+            const next = new URLSearchParams(prev)
+            next.delete("task")
+            return next
+        }, { replace: true })
         setView("all")
         setBucket("all")
         if (task.status === "done") setDoneOpen(true)
         open(task)
         setHighlightId(task.id)
         requestAnimationFrame(() => document.querySelector(`[data-task-id="${task.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on first load
-    }, [loading, tasks])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link
+    }, [loading, tasks, wantedId])
     // Mine is the default, but someone with nothing of their own lands on All once
     // the board loads (unless they've already picked a view).
     const viewPicked = useRef(false)

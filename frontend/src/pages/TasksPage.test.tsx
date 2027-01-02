@@ -213,6 +213,27 @@ describe("tasks page", () => {
         expect(button("New task")).toBeTruthy()
     })
 
+    const openAt = async (path: string, board: TaskBoard) => {
+        mocks.board = board
+        await render(createElement(MemoryRouter, { initialEntries: [path] }, createElement(TasksPage)))
+    }
+    it("opens the task a notification links to, whoever has it", async () => {
+        Element.prototype.scrollIntoView ??= () => undefined
+        await openAt("/tasks?task=t9", makeBoard({ tasks: [task(), task({ id: "t9", title: "Wire the PDH", assignee_id: "u2" })] }))
+        expect(dialog().textContent).toContain("Wire the PDH")
+    })
+
+    it("asks once for a linked task the list doesn't have yet, then opens it", async () => {
+        Element.prototype.scrollIntoView ??= () => undefined
+        const board = makeBoard({ tasks: [task()] })
+        await openAt("/tasks?task=t9", board)
+        expect(document.querySelector("[role=dialog]")).toBeNull()
+        expect(board.refreshTasksSilently).toHaveBeenCalledTimes(1)
+        await openAt("/tasks?task=t9", { ...board, tasks: [task(), task({ id: "t9", title: "Wire the PDH" })] })
+        expect(dialog().textContent).toContain("Wire the PDH")
+        expect(board.refreshTasksSilently).toHaveBeenCalledTimes(1)
+    })
+
     it("lets a failed notes load be retried", async () => {
         mocks.fetchNotes.mockRejectedValueOnce(new Error("network"))
         await renderPage(makeBoard({ tasks: [task()] }))
