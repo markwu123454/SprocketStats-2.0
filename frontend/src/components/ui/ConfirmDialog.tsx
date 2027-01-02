@@ -30,7 +30,7 @@ function ConfirmView({req}: {req: ConfirmRequest}) {
             initialFocus={cancelRef}
             className="max-w-sm flex flex-col gap-2 p-6"
         >
-            <h2 id={titleId} className={`theme-h1-color ${typeTitle}`}>{title}</h2>
+            <h2 id={titleId} className={`theme-h1-color break-words ${typeTitle}`}>{title}</h2>
             {body && <p id={bodyId} className="text-sm theme-text">{body}</p>}
             <div className="flex items-center justify-end gap-2 pt-4">
                 <Button ref={cancelRef} variant="text" onClick={() => settle(false)}>Cancel</Button>

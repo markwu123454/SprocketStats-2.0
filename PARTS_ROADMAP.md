@@ -363,19 +363,26 @@ Task cards show "2 of 3 parts", read only.
 
 ## Phase 4: Add-in API
 
-### Schema
+The server side only; no add-in exists yet.
+
+### Schema (migration 27)
 - **`cad_devices`**: `id`, `user_id` (FK, cascade), `name`, `token_hash` (unique), `created_at`, `last_used_at`, `revoked_at`
-- **`cad_pairings`**: `id`, `user_code_hash`, `poll_hash`, `device_name`, `expires_at`, `approved_by`, `approved_at`, `claimed_at`
-- **`cad_submissions`**: `id` (UUID chosen by the add-in), `device_id`, `payload_hash`, `part_id`, `result`, `created_at`, `completed_at`
+- **`cad_pairings`**: `id`, `user_code_hash`, `poll_hash`, `device_name`, `address_hash`, `created_at`, `expires_at`, `approved_by`, `approved_at`, `claimed_at`
+- **`cad_code_attempts`**: `user_id`, `created_at`. One row per wrong code, for the limit.
+- **`cad_submissions`**: `id` (UUID chosen by the add-in), `device_id`, `payload_hash`, `part_id`, `created_part`, `fingerprint`, `details`, `files`, `result`, `created_at`, `completed_at`
+
+Codes, secrets, tokens and addresses are stored as SHA-256 hashes only, and never logged.
 
 ### Pairing
-1. `POST /cad/pairings` returns an 8-character code for the user and a long secret for polling. It lasts 10 minutes.
-2. The signed-in user enters the code in Settings: `POST /cad/pairings/approve`, needing `parts.edit`. Show the device name first.
-3. `POST /cad/pairings/claim` with the secret returns the device token, once.
+1. `POST /cad/pairings` `{device_name}` returns `{code, secret, expires_in}`. The code is 8 characters without 0/O/1/I/L, shown `XXXX-XXXX` and read with or without the dash, in any case. It lasts 10 minutes and works once. Once approved, the add-in has one minute to claim.
+2. The add-in opens `/settings?cad=<code>`. `POST /cad/pairings/lookup` `{code}` gives the computer's name and `POST /cad/pairings/approve` `{code}` approves it. Both need a session with `parts.edit`.
+3. `POST /cad/pairings/claim` `{secret}` answers 202 `{status: "pending"}` until approved, then returns the token once.
 
-Store only hashes of codes, secrets and tokens, and never log them. Rate-limit creating and approving pairings. `GET /cad/devices` and `DELETE /cad/devices/{id}` list and revoke the user's own devices.
+Limits, counted in the database: 10 pairings per address (an IPv6 /64 counts as one) and 2,000 overall per 10 minutes; 10 wrong, expired or used codes per member per 10 minutes. Approving, claiming and revoking are each one guarded `UPDATE`.
 
-`require_cad_device` reads a Bearer token, rejects revoked devices, then checks the owner through `account_state.assert_active` and their **current** role's `parts.edit`. These tokens work only on `/cad` submission routes.
+`GET /cad/devices` and `DELETE /cad/devices/{id}` list and revoke the member's own computers, whatever their role is now.
+
+`require_cad_device` reads a Bearer token, rejects revoked devices, then checks the owner through `account_state` and their **current** role's `parts.edit`. These tokens work only on `/cad/submissions` routes, and a session cookie doesn't work there.
 
 ### Submissions
 
@@ -394,13 +401,21 @@ Store only hashes of codes, secrets and tokens, and never log them. Rate-limit c
 }
 ```
 
-- Returns upload URLs. `POST /cad/submissions/{id}/complete` confirms the files.
-- Resending the same id and body returns the same result with fresh URLs. The same id with a different body is a 409.
-- Match on part number in the current season, ignoring case. A match **attaches to the existing part**, including one made by hand: fill only its blank fields, and keep its task links, stage and `source`.
-- No match creates a part with `source = 'solidworks'`.
-- Same fingerprint as the part's last submission: return `unchanged`, creating nothing. Otherwise the new files become the main ones.
+- `part_number`, `name`, `fingerprint` and 1 to 3 files (one of each kind) are required. Without storage it is a 503.
+- Answers `{submission_id, status, reason, part_id, part_number, name, created, uploads: [{file_id, filename, upload_url, headers}], expires_in}`. `status` is `uploading`, `completed`, `unchanged` or `failed`.
+- The add-in PUTs each file with its headers (a 412 means it is already there), then `POST /cad/submissions/{id}/complete`.
+- Resending the same id and body returns the same answer with fresh URLs. The same id with a different body, or from another member, is a 409. The same member's newly paired computer may finish an old one.
+- Match on part number among live parts of the current season, ignoring case. A match **attaches to the existing part**, including one made by hand: only a blank `material` or `process` is filled (on completion), and its name, quantity, task links, stage and `source` stay.
+- No match creates a part with `source = 'solidworks'`, designed by the device's owner. Two at once make one part.
+- `unchanged`: the fingerprint is that of the part's last completed submission, and the part still has a file of every kind sent from it. Nothing is created.
+- Completing checks every file as an app upload is checked, then makes them all main at once, with one "Stop and check the drawing" push. A bad file fails the whole submission (400 with the reason) and the old files stay main. A file not yet there is a 409. It never changes a stage. A completion overtaken by a later send of the same kind of file fails and changes nothing, and one the part already holds answers `unchanged`.
 
-**Tests:** expiry and single use, revoked device, banned or demoted owner, token refused elsewhere, retries, a manual part keeping its edits and links, unchanged and changed drawings.
+### Screen
+- `/settings?cad=<code>` asks "Connect SolidWorks on <name>?" with Connect and Not now. There is no field to type a code into.
+- A "SolidWorks" section lists the member's computers with Disconnect, which asks first. It is absent for anyone with none.
+- Signed out, the link is lost at sign-in, as every link is. Open it again once signed in.
+
+**Tests:** `test_cad.py` needs no database. `test_cad_postgres.py` covers pairing, races, limits and submissions against a real Postgres; it is skipped unless `CAD_TEST_DATABASE_URL` names a local disposable database.
 
 ---
 

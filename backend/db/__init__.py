@@ -13,5 +13,6 @@ from .events import *
 from .comp_events import *
 from .parts import *
 from .part_files import *
+from .cad import *
 from .tasks import *
 from .inventory import *
