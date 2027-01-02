@@ -32,6 +32,7 @@ const CheckinPage      = lazy(() => import("@/pages/CheckinPage"))
 const ScoutingPage    = lazy(() => import("@/pages/ScoutingPage"))
 const ScoutingFormPage = lazy(() => import("@/pages/ScoutingFormPage"))
 const TasksPage       = lazy(() => import("@/pages/TasksPageRouter"))
+const PartsPage       = lazy(() => import("@/pages/PartsPage"))
 const MeetingPage       = lazy(() => import("@/pages/control/MeetingPage"))
 const UpcomingEventPage = lazy(() => import("@/pages/control/UpcomingEventPage"))
 const MembersPage       = lazy(() => import("@/pages/control/MembersPage"))
@@ -98,6 +99,7 @@ export default function App() {
                                         <Route path="/scouting"    element={<PermGuard perm="scouting.view"><ScoutingPage/></PermGuard>}/>
                                         <Route path="/scouting/scout" element={<PermGuard perm="scouting.view"><ScoutingFormPage/></PermGuard>}/>
                                         <Route path="/tasks"       element={<PermGuard perm="tasks.view"><TasksPage/></PermGuard>}/>
+                                        <Route path="/parts"       element={<PermGuard perm="parts.view"><PartsPage/></PermGuard>}/>
                                         {/* No page of its own: opens the first section this role can see. */}
                                         <Route path="/control"     element={<ControlGuard/>}/>
                                         <Route path="/control/meeting"        element={<ControlGuard section="meeting"><MeetingPage/></ControlGuard>}/>

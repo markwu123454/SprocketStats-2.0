@@ -20,6 +20,7 @@ router = APIRouter()
 require_task_view = require_access(permissions="tasks.view")
 require_task_participate = require_access(permissions="tasks.participate")
 require_task_parts_view = require_access(permissions=["tasks.view", "parts.view"])
+# Linking is open on any task, whoever made it or is on it.
 require_task_parts_link = require_access(permissions=["tasks.participate", "parts.view"])
 
 _VALID_PRIORITIES = {"critical", "high", "med", "low"}
@@ -52,6 +53,8 @@ class TaskCreate(BaseModel):
     assignee_id: str | None = None
     event_key: str | None = None
     part_ids: list[uuid.UUID] = Field(default_factory=list, max_length=_MAX_PARTS_PER_REQUEST)
+    # Whether the task shows a Parts section. Sending `part_ids` turns it on too.
+    uses_parts: bool = False
 
 
 class TaskPartsAdd(BaseModel):
@@ -82,6 +85,7 @@ class TaskUpdate(BaseModel):
     assignee_id: str | None = None
     due_date: date | None = None
     event_key: str | None = None
+    uses_parts: bool | None = None
 
 
 def _authorize_edit(user: dict, task) -> None:
@@ -99,13 +103,6 @@ def _is_on_task(user: dict, task) -> bool:
     if task["assignee_id"] == user["sub"]:
         return True
     return any(c["id"] == user["sub"] for c in _decode_contributors(task["contributors"]))
-
-
-def _authorize_part_links(user: dict, task) -> None:
-    """Ensure `user` may link or unlink `task`'s parts, else 403: anyone who
-    may edit the task, plus whoever is on it."""
-    if not _is_on_task(user, task):
-        _authorize_edit(user, task)
 
 
 def _part_link_error(error: db.PartLinkError) -> HTTPException:
@@ -202,6 +199,7 @@ async def create_task(body: TaskCreate, user: dict = Depends(require_task_partic
         row = await db.create_task(
             title, area, body.bucket, priority, body.due_date, body.assignee_id, user["sub"], body.event_key,
             part_ids,
+            body.uses_parts,
         )
     except db.PartLinkError as e:
         raise _part_link_error(e)
@@ -283,6 +281,9 @@ async def update_task(task_id: str, body: TaskUpdate, user: dict = Depends(requi
     if "due_date" in changes:
         fields["due_date"] = changes["due_date"]
 
+    if changes.get("uses_parts") is not None:
+        fields["uses_parts"] = changes["uses_parts"]
+
     if "event_key" in changes:
         await _validate_event_key(changes["event_key"])
         fields["event_key"] = changes["event_key"]
@@ -325,7 +326,10 @@ async def update_task(task_id: str, body: TaskUpdate, user: dict = Depends(requi
 
     row = existing
     if fields:
-        row = await db.update_task(task_id, fields)
+        try:
+            row = await db.update_task(task_id, fields)
+        except db.PartsStillLinkedError:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Unlink its parts first")
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
 
@@ -537,10 +541,8 @@ async def list_task_parts(task_id: uuid.UUID, user: dict = Depends(require_task_
 async def add_task_parts(task_id: uuid.UUID, body: TaskPartsAdd, user: dict = Depends(require_task_parts_link)):
     """Link parts to a task, all or none; linking one twice does nothing.
     Returns the task's parts."""
-    existing = await db.get_task(str(task_id))
-    if existing is None:
+    if await db.get_task(str(task_id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    _authorize_part_links(user, existing)
 
     try:
         linked = await db.link_task_parts(str(task_id), list(dict.fromkeys(body.part_ids)), user["sub"])
@@ -554,10 +556,8 @@ async def add_task_parts(task_id: uuid.UUID, body: TaskPartsAdd, user: dict = De
 @router.delete("/{task_id}/parts/{part_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_task_part(task_id: uuid.UUID, part_id: uuid.UUID, user: dict = Depends(require_task_parts_link)):
     """Unlink a part from a task; the part is kept. A no-op if it wasn't linked."""
-    existing = await db.get_task(str(task_id))
-    if existing is None:
+    if await db.get_task(str(task_id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    _authorize_part_links(user, existing)
     await db.unlink_task_part(str(task_id), part_id)
 
 
@@ -592,6 +592,7 @@ def _row_to_task(r, viewer: dict) -> dict:
         "note_count": d.get("note_count") or 0,
         "part_count": d.get("part_count") or 0,
         "parts_made_count": d.get("parts_made_count") or 0,
+        "uses_parts": bool(d.get("uses_parts") or d.get("part_count")),
         "due_date": d["due_date"].isoformat() if d["due_date"] else None,
         "event_key": d.get("event_key"),
         "created_by": d["created_by"],

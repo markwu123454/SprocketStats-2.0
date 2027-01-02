@@ -25,10 +25,12 @@ from core.permissions import ROLE_DEFINITIONS, can, get_permissions_for_role
 from core.security import get_current_user
 from db import parts as parts_db
 from db import schema
+from db import tasks as tasks_db
 from db.parts import create_part, update_part
 from endpoints import parts as parts_endpoints
 from endpoints.parts import router as parts_router
 from endpoints.tasks import router as tasks_router
+from sqlite_db import SqliteConn
 from test_tasks_endpoints import FakeStore
 
 
@@ -171,19 +173,28 @@ class PartsStore(FakeStore):
         ids = [str(p) for p in part_ids]
         self._check_links(ids)
         self.links.extend((task_id, p) for p in ids if (task_id, p) not in self.links)
+        self.tasks[task_id]["uses_parts"] = True
         return True
 
     async def unlink_task_part(self, task_id, part_id):
         if (task_id, str(part_id)) in self.links:
             self.links.remove((task_id, str(part_id)))
 
+    async def update_task(self, task_id, fields):
+        t = self.tasks.get(task_id)
+        live = any(self.parts[p]["archived_at"] is None for p in self.linked(task_id))
+        if t is not None and fields.get("uses_parts") is False and live:
+            raise db.PartsStillLinkedError
+        return await super().update_task(task_id, fields)
+
     async def create_task(self, title, area, bucket, priority, due_date, assignee_id, created_by, event_key=None,
-                          part_ids=None):
+                          part_ids=None, uses_parts=False):
         # One transaction: bad links must leave no task behind.
         ids = [str(p) for p in part_ids or []]
         self._check_links(ids)
         row = await super().create_task(
             title, area, bucket, priority, due_date, assignee_id, created_by, event_key,
+            uses_parts=uses_parts or bool(ids),
         )
         self.links.extend((row["id"], p) for p in ids)
         return self._joined(self.tasks[row["id"]])
@@ -193,7 +204,7 @@ class PartsStore(FakeStore):
 def store(monkeypatch):
     fake = PartsStore()
     for name in (
-        "get_task", "find_task_area", "create_task", "get_user", "get_comp_event",
+        "get_task", "find_task_area", "create_task", "update_task", "get_user", "get_comp_event",
         "list_parts", "get_part", "list_part_tasks", "find_part_subsystem", "create_part", "update_part",
         "progress_part", "set_part_archived", "list_task_parts", "link_task_parts", "unlink_task_part",
     ):
@@ -259,7 +270,7 @@ def test_every_route_enforces_the_permissions(app, store, role):
     expect(client.patch(f"/parts/{design}", json={"name": "Renamed"}), edit)
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "qty_made": 1}), make)
     expect(client.post(f"/parts/{ready}/progress", json={"expected_stage": "ready", "stage": "making"}), make)
-    expect(client.post(f"/parts/{design}/progress", json={"expected_stage": "design", "stage": "ready"}), release)
+    expect(client.post(f"/parts/{design}/progress", json={"expected_stage": "design", "stage": "ready"}), edit)
     expect(client.post(f"/parts/{design}/archive"), release)
     expect(client.post(f"/parts/{design}/restore"), release)
 
@@ -315,6 +326,8 @@ def test_create_trims_and_blanks_become_null(app, store):
     ({"name": "   "}, 400),
     ({"name": None}, 422),
     ({"name": "P", "process": "waterjet"}, 400),
+    # The team has no sheet metal tools.
+    ({"name": "P", "process": "sheet_metal"}, 400),
     ({"name": "P", "qty_needed": 0}, 422),
     ({"name": "P", "qty_needed": 100001}, 422),
     ({"name": "P", "season": 1991}, 422),
@@ -444,14 +457,25 @@ def test_current_season_turns_over_on_september_first_team_time(monkeypatch, now
 
 # ── Progress ────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("start, target", [
-    ("design", "ready"), ("ready", "design"), ("design", "installed"), ("installed", "design"),
-])
-def test_moving_into_or_out_of_design_needs_release(app, store, start, target):
+@pytest.mark.parametrize("start, target", [("design", "ready"), ("ready", "design")])
+def test_anyone_who_edits_parts_marks_them_ready(app, store, start, target):
+    for user in (CAD, SHOP, LEAD):
+        part = store.add_part(stage=start)
+        assert _progress(app, user, part, expected_stage=start, stage=target).json()["stage"] == target
     part = store.add_part(stage=start)
-    for user in (CAD, SHOP):
-        assert _progress(app, user, part, expected_stage=start, stage=target).status_code == 403
-    assert _progress(app, LEAD, part, expected_stage=start, stage=target).json()["stage"] == target
+    assert _progress(app, ALUMNI, part, expected_stage=start, stage=target).status_code == 403
+
+
+@pytest.mark.parametrize("start, target", [("design", "installed"), ("making", "design")])
+def test_jumping_between_design_and_a_shop_stage_needs_edit_and_make(app, store, monkeypatch, start, target):
+    part = store.add_part(stage=start)
+    assert _progress(app, CAD, part, expected_stage=start, stage=target).status_code == 403
+    role = ROLE_DEFINITIONS["cad_lead"]
+    with monkeypatch.context() as patch:
+        patch.setitem(ROLE_DEFINITIONS, "cad_lead", {**role, "parts": {"view": True, "make": True}})
+        assert _progress(app, LEAD, part, expected_stage=start, stage=target).status_code == 403
+    assert store.parts[part]["stage"] == start
+    assert _progress(app, SHOP, part, expected_stage=start, stage=target).json()["stage"] == target
 
 
 @pytest.mark.parametrize("start, target", [
@@ -467,7 +491,6 @@ def test_resending_the_stage_is_not_a_move(app, store):
     part = store.add_part(stage="design")
     resp = _progress(app, SHOP, part, expected_stage="design", stage="design")
     assert resp.status_code == 200 and resp.json()["stage"] == "design"
-    assert _progress(app, CAD, part, expected_stage="design", stage="design").status_code == 403
 
 
 def test_stale_expected_stage_is_409(app, store):
@@ -511,13 +534,10 @@ def test_moving_design_part_with_a_quantity_needs_both(app, store):
     assert (body["stage"], body["qty_made"]) == ("ready", 1)
 
 
-def test_releasing_with_a_quantity_is_refused_without_make(app, store, monkeypatch):
+def test_marking_ready_with_a_quantity_is_refused_without_make(app, store):
     part = store.add_part()
-    role = ROLE_DEFINITIONS["cad_lead"]
-    monkeypatch.setitem(ROLE_DEFINITIONS, "cad_lead", {**role, "parts": {"view": True, "release": True}})
-    assert _progress(app, LEAD, part, expected_stage="design", stage="ready", qty_made=1).status_code == 403
+    assert _progress(app, CAD, part, expected_stage="design", stage="ready", qty_made=1).status_code == 403
     assert store.parts[part]["stage"] == "design"
-    assert _progress(app, LEAD, part, expected_stage="design", stage="ready").status_code == 200
 
 
 # ── Archiving ───────────────────────────────────────────────────────────
@@ -601,27 +621,25 @@ def test_an_archived_part_can_be_unlinked(app, store):
     assert not store.links
 
 
-@pytest.mark.parametrize("task_fields, contributors, allowed", [
-    ({"created_by": "programming_member-1"}, [], True),
-    ({"assignee_id": "programming_member-1"}, [], True),
-    ({}, ["programming_member-1"], True),
-    ({}, [], False),
-])
-def test_who_may_link_parts(app, store, task_fields, contributors, allowed):
-    # A programming member can't create parts, but can link them to their own work.
+@pytest.mark.parametrize("role", list(ROLE_DEFINITIONS))
+def test_anyone_who_takes_part_in_tasks_may_link_on_any_task(app, store, role):
+    # Someone else's task, which they aren't on, in every status.
     part = store.add_part()
-    task = store.add_task(**task_fields)
-    store.contributors[task] = contributors
+    client = _as(app, _user(role))
+    allowed = role not in ("alumni", "visitor")
+    for task_status in ("todo", "doing", "review", "done"):
+        task = store.add_task(created_by="captain-9", status=task_status)
+        assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == (200 if allowed else 403)
+        assert client.delete(f"/tasks/{task}/parts/{part}").status_code == (204 if allowed else 403)
+
+
+def test_linking_does_not_give_rights_over_the_part_or_the_task(app, store):
+    part, task = store.add_part(), store.add_task()
     client = _as(app, PROGRAMMER)
+    assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == 200
+    assert client.patch(f"/parts/{part}", json={"name": "Mine now"}).status_code == 403
     assert client.post("/parts", json={"name": "x"}).status_code == 403
-    assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == (200 if allowed else 403)
-    assert client.delete(f"/tasks/{task}/parts/{part}").status_code == (204 if allowed else 403)
-
-
-def test_the_authority_set_may_link_on_any_task(app, store):
-    part = store.add_part()
-    task = store.add_task()
-    assert _as(app, LEAD).post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == 200
+    assert client.patch(f"/tasks/{task}", json={"title": "Mine now"}).status_code == 403
 
 
 def test_link_rejects_unknown_and_malformed_ids(app, store):
@@ -696,6 +714,147 @@ def test_create_task_takes_at_most_fifty_parts(app, store):
     assert not store.tasks
 
 
+# ── Whether a task shows parts ──────────────────────────────────────────
+
+def _new_task(client, **body):
+    resp = client.post("/tasks", json={"title": "Build", "bucket": "general", **body})
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_a_task_has_no_parts_section_unless_asked(app, store):
+    client = _as(app, PROGRAMMER)
+    assert _new_task(client)["uses_parts"] is False
+    assert _new_task(client, uses_parts=True)["uses_parts"] is True
+    part = store.add_part()
+    # Sending parts turns it on, whatever else was said.
+    assert _new_task(client, part_ids=[part])["uses_parts"] is True
+    assert _new_task(client, part_ids=[part], uses_parts=False)["uses_parts"] is True
+
+
+def test_parts_can_be_turned_on_later_by_whoever_may_edit_the_task(app, store):
+    task = store.add_task(created_by=CAD["sub"])
+    assert _as(app, PROGRAMMER).patch(f"/tasks/{task}", json={"uses_parts": True}).status_code == 403
+    client = _as(app, CAD)
+    assert client.patch(f"/tasks/{task}", json={"uses_parts": True}).json()["uses_parts"] is True
+    assert client.patch(f"/tasks/{task}", json={"title": "Renamed"}).json()["uses_parts"] is True
+    assert client.patch(f"/tasks/{task}", json={"uses_parts": False}).json()["uses_parts"] is False
+
+
+def test_linking_turns_parts_on_and_unlinking_leaves_it_on(app, store):
+    part, task = store.add_part(), store.add_task()
+    client = _as(app, CAPTAIN)
+    assert client.post(f"/tasks/{task}/parts", json={"part_ids": [part]}).status_code == 200
+    assert client.get(f"/parts/{part}").json()["tasks"][0]["id"] == task
+    assert store.tasks[task]["uses_parts"] is True
+
+    resp = client.patch(f"/tasks/{task}", json={"uses_parts": False, "title": "Renamed"})
+    assert resp.status_code == 409 and resp.json()["detail"] == "Unlink its parts first"
+    assert store.tasks[task]["title"] == "Task"
+
+    assert client.delete(f"/tasks/{task}/parts/{part}").status_code == 204
+    assert store.tasks[task]["uses_parts"] is True
+    assert client.patch(f"/tasks/{task}", json={"uses_parts": False}).json()["uses_parts"] is False
+
+
+def test_an_archived_link_does_not_hold_parts_on(app, store):
+    part = store.add_part(archived_at=datetime.now(timezone.utc))
+    task = store.add_task(uses_parts=True)
+    store.links.append((task, part))
+    assert _as(app, CAPTAIN).patch(f"/tasks/{task}", json={"uses_parts": False}).json()["uses_parts"] is False
+
+
+def test_a_task_with_parts_always_says_it_uses_them(app, store):
+    part, task = store.add_part(), store.add_task()
+    store.links.append((task, part))
+    assert _as(app, CAPTAIN).patch(f"/tasks/{task}", json={}).json()["uses_parts"] is True
+
+
+def test_the_migration_turns_parts_on_for_tasks_already_linked():
+    conn = SqliteConn("""
+        CREATE TABLE tasks (id TEXT, uses_parts BOOLEAN NOT NULL DEFAULT false);
+        CREATE TABLE task_parts (task_id TEXT, part_id TEXT);
+        INSERT INTO tasks (id) VALUES ('linked'), ('plain');
+        INSERT INTO task_parts VALUES ('linked', 'a'), ('linked', 'b');
+    """)
+    conn.raw.execute(schema._USES_PARTS_BACKFILL)
+    on = dict(conn.raw.execute("SELECT id, uses_parts FROM tasks").fetchall())
+    assert on == {"linked": 1, "plain": 0}
+    assert (24, schema._migration_0024_task_uses_parts) in schema._MIGRATIONS
+
+
+@pytest.mark.parametrize("linked", [True, False])
+async def test_turning_parts_off_locks_the_task_before_looking(monkeypatch, linked):
+    class Conn(FakeConnection):
+        async def fetchval(self, query, *args):
+            await self._run(query)
+            return 1 if linked else None
+
+        async def fetchrow(self, query, *args):
+            await self._run(query)
+            return None
+
+    conn = Conn()
+
+    @asynccontextmanager
+    async def connect(_name):
+        yield conn
+
+    monkeypatch.setattr(tasks_db, "db_connection", connect)
+    if linked:
+        with pytest.raises(db.PartsStillLinkedError):
+            await tasks_db.update_task("t", {"uses_parts": False})
+    else:
+        assert await tasks_db.update_task("t", {"uses_parts": False}) is None
+    assert conn.statements[0].endswith("FOR UPDATE")
+    # Only live parts hold the section on.
+    assert "p.archived_at IS NULL" in conn.statements[1]
+    assert any(s.startswith("UPDATE tasks") for s in conn.statements) is not linked
+
+
+# The endpoint tests above fake these functions, so the rule is checked where it's written.
+
+async def test_a_new_link_turns_parts_on_in_the_database(monkeypatch):
+    conn = FakeConnection()
+    _use_connection(monkeypatch, conn)
+    monkeypatch.setattr(parts_db, "insert_task_parts", AsyncMock(return_value=1))
+    await parts_db.link_task_parts("t", ["p"], "u")
+    assert conn.statements[-1].startswith("UPDATE tasks SET uses_parts = true")
+
+
+@pytest.mark.parametrize("part_ids, asked, stored", [
+    (None, False, False), (None, True, True), ([uuid.uuid4()], False, True),
+])
+async def test_the_column_a_new_task_is_stored_with(monkeypatch, part_ids, asked, stored):
+    written = []
+
+    class Conn(FakeConnection):
+        async def fetchrow(self, query, *args):
+            written.append(args[-1])
+            return {"id": "t"}
+
+    monkeypatch.setattr(tasks_db, "db_connection", SqliteConn.connection(Conn()))
+    monkeypatch.setattr(tasks_db, "insert_task_parts", AsyncMock())
+    monkeypatch.setattr(tasks_db, "get_task", AsyncMock())
+    await tasks_db.create_task("T", "General", "general", "med", None, None, "u", part_ids=part_ids, uses_parts=asked)
+    assert written == [stored]
+
+
+async def test_the_schema_and_migration_add_the_column_and_tasks_are_read_with_it(monkeypatch):
+    assert "t.uses_parts" in tasks_db._SELECT_TASK
+
+    conn = FakeConnection()
+    await schema._migration_0024_task_uses_parts(conn)
+    assert conn.statements[0].startswith("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS uses_parts")
+    assert conn.statements[1] == " ".join(schema._USES_PARTS_BACKFILL.split())
+
+    fresh = FakeConnection()
+    monkeypatch.setattr(schema, "db_connection", SqliteConn.connection(fresh))
+    await schema.init_db()
+    tasks_ddl = next(s for s in fresh.statements if s.startswith("CREATE TABLE IF NOT EXISTS tasks ("))
+    assert "uses_parts BOOLEAN NOT NULL DEFAULT false" in tasks_ddl
+
+
 # ── db/parts.py against a fake connection ───────────────────────────────
 
 class FakeConnection:
@@ -757,6 +916,9 @@ async def test_unlinking_locks_the_task_before_the_link(monkeypatch):
     await parts_db.unlink_task_part(str(uuid.uuid4()), uuid.uuid4())
     assert conn.statements[0] == "SELECT id FROM tasks WHERE id = $1 FOR UPDATE"
     assert conn.statements[1].startswith("DELETE FROM task_parts")
+    # A live part leaving keeps the task's Parts section.
+    assert "uses_parts = uses_parts OR EXISTS" in conn.statements[2]
+    assert "archived_at IS NULL" in conn.statements[2]
 
 
 # ── Column whitelist (runs before any database connection) ──────────────

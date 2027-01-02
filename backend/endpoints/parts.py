@@ -21,12 +21,12 @@ router = APIRouter()
 require_part_view = require_access(permissions="parts.view")
 require_part_edit = require_access(permissions="parts.edit")
 require_part_release = require_access(permissions="parts.release")
-# Which of the two a progress update needs depends on the body; holding neither
+# Which of these a progress update needs depends on the body; holding neither
 # is refused before anything is read.
-require_part_progress = require_access(permissions=["parts.make", "parts.release"], permissions_mode="any")
+require_part_progress = require_access(permissions=["parts.make", "parts.edit"], permissions_mode="any")
 
 # How a part gets made. Validated here, with no DB CHECK, so adding one needs no migration.
-PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "sheet_metal", "manual", "other")
+PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "manual", "other")
 
 Stage = Literal["design", "ready", "making", "made", "installed"]
 
@@ -150,7 +150,7 @@ def _not_found() -> HTTPException:
 
 def _conflict(error: db.PartError) -> HTTPException:
     detail = {
-        db.DuplicatePartNumberError: "That part number is already used this season",
+        db.DuplicatePartNumberError: "Another part already has that number",
         db.PartArchivedError: "That part is archived",
         db.StaleStageError: "This part has already moved on. Refresh and try again",
     }[type(error)]
@@ -215,8 +215,8 @@ async def update_part(part_id: uuid.UUID, body: PartUpdate, user: dict = Depends
 async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Depends(require_part_progress)):
     """Move a part's stage and/or record how many are made.
 
-    Moving into or out of `design` needs `parts.release`; other moves, and the
-    quantity made, need `parts.make`.
+    Moving into or out of `design` needs `parts.edit`. Reaching or leaving a
+    shop stage (anything past `ready`), and the quantity made, need `parts.make`.
     """
     if body.stage is None and body.qty_made is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to update")
@@ -226,7 +226,11 @@ async def progress_part(part_id: uuid.UUID, body: PartProgress, user: dict = Dep
     # Trusting `expected_stage` here is safe: the update only matches if it is
     # the part's real stage.
     if body.stage is not None and body.stage != body.expected_stage:
-        needed.add("parts.release" if "design" in (body.stage, body.expected_stage) else "parts.make")
+        ends = {body.stage, body.expected_stage}
+        if "design" in ends:
+            needed.add("parts.edit")
+        if ends - {"design", "ready"}:
+            needed.add("parts.make")
     if body.qty_made is not None:
         needed.add("parts.make")
     if not all(can(perms, path) for path in needed):

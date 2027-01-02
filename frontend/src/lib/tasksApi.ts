@@ -42,6 +42,11 @@ export interface Task {
     updated_at: string
     contributors: Person[]
     note_count: number
+    /** Linked parts, archived ones left out, and how many of them are made or installed. */
+    part_count: number
+    parts_made_count: number
+    /** Whether the task shows a Parts section. Always true while parts are linked. */
+    uses_parts: boolean
 }
 
 export interface Person {
@@ -69,6 +74,9 @@ export interface CreateTaskInput {
     due_date?: string | null
     assignee_id?: string | null
     event_key?: string | null
+    /** Parts to link from the start. The task isn't created if one is gone or archived. */
+    part_ids?: string[]
+    uses_parts?: boolean
 }
 
 /** PATCH body — a subset of the editable fields. `status` excludes "done":
@@ -83,21 +91,28 @@ export interface UpdateTaskInput {
     due_date?: string | null
     /** Link to (or, with null, unlink from) an event hub. Creator or authority set. */
     event_key?: string | null
+    /** Refused (409) when turned off while parts are linked. */
+    uses_parts?: boolean
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${API}${path}`, {
         credentials: "include",
         headers: init?.body ? { "Content-Type": "application/json" } : undefined,
         ...init,
     })
     if (!res.ok) {
-        const data = await res.json().catch(() => null) as { detail?: string } | null
-        throw Object.assign(new Error(data?.detail ?? `HTTP ${res.status}`), { status: res.status })
+        const data = await res.json().catch(() => null) as { detail?: unknown } | null
+        // A validation 422 sends a list, which is not something to show a person.
+        const detail = typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`
+        throw Object.assign(new Error(detail), { status: res.status })
     }
     if (res.status === 204) return undefined as T
     return res.json() as Promise<T>
 }
+
+/** Window event: tasks changed by something that can no longer tell the open task board itself. */
+export const TASKS_CHANGED = "tasks-changed"
 
 /** Every task, or only those linked to `eventKey`. */
 export function fetchTasks(eventKey?: string): Promise<Task[]> {

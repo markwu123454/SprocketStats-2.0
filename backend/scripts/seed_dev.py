@@ -109,7 +109,7 @@ PARTS = [
     (303, "Elevator gusset", "Elevator", "5052 sheet", "laser", 8, 5, "making", "manufacturing-2"),
     (304, "Carriage bearing spacer", "Elevator", "PETG", "print_3d", 8, 0, "ready", "cad-1"),
     (305, "Chain tensioner", "Elevator", "6061 aluminum", "mill", 2, 2, "made", "mentor-1"),
-    (401, "Bumper bracket", "Bumpers", "5052 sheet", "sheet_metal", 8, 0, "ready", "cad-2"),
+    (401, "Bumper bracket", "Bumpers", "6061 aluminum", "cnc_router", 8, 0, "ready", "cad-2"),
     (402, "Bumper backing board", "Bumpers", "Plywood", "cnc_router", 4, 4, "made", "manufacturing-3"),
     (None, "Bumper number plate", "Bumpers", None, None, 4, 0, "design", "captain"),
     (501, "Gearbox plate", "Gearbox", "6061 aluminum", "cnc_router", 2, 0, "design", "scouting-lead"),
@@ -117,7 +117,7 @@ PARTS = [
     (503, "Encoder mount", "Gearbox", "PETG", "print_3d", 2, 2, "installed", "cad-1"),
     (601, "Electronics belly pan", "General", "1/8in polycarbonate", "laser", 1, 0, "making", "cad-lead"),
     (602, "Old climber hook", "Climber", "6061 aluminum", "mill", 2, 0, "design", "cad-lead"),
-    (None, "Prototype flywheel guard", "Shooter", "Sheet steel", "sheet_metal", 1, 1, "made", "mentor-1"),
+    (None, "Prototype flywheel guard", "Shooter", "1/8in polycarbonate", "cnc_router", 1, 1, "made", "mentor-1"),
 ]
 ARCHIVED_PARTS = {"Old climber hook", "Prototype flywheel guard"}
 # Task title -> the parts on it. Some tasks have several, and one part is on two.
@@ -368,6 +368,9 @@ async def insert_parts(conn) -> int:
             material, process, needed, made, stage, PREFIX + creator,
             now if name in ARCHIVED_PARTS else None, created,
         )
+    await conn.execute(
+        "UPDATE tasks SET uses_parts = true WHERE title = ANY($1::text[]) AND created_by LIKE $2",
+        list(TASK_PARTS), PREFIX + "%")
     for title, names in TASK_PARTS.items():
         for name in names:
             await conn.execute(

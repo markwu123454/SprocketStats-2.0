@@ -29,7 +29,7 @@ const task = (over: Partial<Task> = {}): Task => ({
     id: "t1", title: "Order bearings", area: "", bucket: "general", priority: "med", status: "todo",
     assignee_id: "u1", assignee_name: "Test", assignee_picture: null, due_date: "2026-03-10", event_key: null,
     created_by: "u1", created_by_name: "Test", finished_by: null, finished_by_name: null, reviewed_by: null, reviewed_by_name: null,
-    created_at: "2026-03-01T00:00:00Z", updated_at: "2026-03-01T00:00:00Z", contributors: [], note_count: 0,
+    created_at: "2026-03-01T00:00:00Z", updated_at: "2026-03-01T00:00:00Z", contributors: [], note_count: 0, part_count: 0, parts_made_count: 0, uses_parts: false,
     ...over,
 } as Task)
 
@@ -37,7 +37,7 @@ const makeBoard = (over: Partial<TaskBoard> = {}): TaskBoard => ({
     tasks: [], people: [], loading: false, loadError: null, retryLoad: vi.fn(async () => undefined), actionError: null, setActionError: vi.fn(),
     canAssign: false, readOnly: false, mySubteam: null, canEditTask: () => true, canChangeStatus: () => true, offline: false,
     todayMs: 0, unread: () => 0, runAction: vi.fn(async () => undefined), handleClaim: vi.fn(async () => undefined), handleDelete: vi.fn(async () => undefined),
-    applyTask: vi.fn(), bumpNoteCount: vi.fn(), markNotesRead: vi.fn(), cancelMarkNotesRead: vi.fn(), refreshTasksSilently: vi.fn(async () => undefined),
+    applyTask: vi.fn(), bumpNoteCount: vi.fn(), applyPartCounts: vi.fn(), markNotesRead: vi.fn(), cancelMarkNotesRead: vi.fn(), refreshTasksSilently: vi.fn(async () => undefined),
     ...over,
 })
 

@@ -56,7 +56,10 @@ These are not menus, so they don't become sheets:
 - The tab bar is `h-16` plus the safe area, in place of today's `h-20`/`h-24`.
 - Sidebar rows add a tinted pill when active.
 - The tabs are Dashboard, Meetings, Events, Tasks and Leaderboards, filtered by role
-  (`mobile` in `navTabs.ts`). Visitors get the first three.
+  (`mobileBarTabs` in `navTabs.ts`). Visitors get the first three. For the CAD and
+  manufacturing subteams, leads included, Parts takes Leaderboards' fifth place.
+- The sidebar and the Dashboard's page list show every page the role can open, Parts (after
+  Tasks) and Leaderboards both.
 
 ## The Dashboard's page list
 
