@@ -5,6 +5,7 @@ import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
+import PartSpares from "@/components/inventory/PartSpares"
 import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
 import PartTasks from "@/components/parts/PartTasks"
@@ -114,6 +115,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                     </div>
                 </div>
             )}
+
+            <PartSpares part={part} board={board} />
 
             {rows.length > 0 && (
                 <div className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-baseline ${readOnly ? "" : "border-t theme-border pt-4"}`}>

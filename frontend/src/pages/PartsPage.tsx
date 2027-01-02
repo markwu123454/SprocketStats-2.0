@@ -8,6 +8,8 @@ import EmptyState from "@/components/ui/EmptyState"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Skeleton from "@/components/ui/Skeleton"
+import InventoryView from "@/components/inventory/InventoryView"
+import { PartsViewSwitch } from "@/components/inventory/InventorySwitch"
 import PartBatch, { UploadDrawingsButton } from "@/components/parts/PartBatch"
 import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
@@ -36,12 +38,18 @@ const PROCESS_OPTIONS = [
     ...Object.entries(PROCESS_LABEL).map(([value, label]) => ({ value, label })),
 ]
 
+/** Parts, and beside them the inventory (`?view=inventory`). */
+export default function PartsPage() {
+    const [params] = useSearchParams()
+    return params.get("view") === "inventory" ? <InventoryView /> : <PartsList />
+}
+
 /**
  * Every part in one list, with search and filters. A row opens the part's
  * details: a side panel on a wide screen, a sheet otherwise. The open part is
  * in the URL (`?part=<id>`), so a link or a refresh comes back to it.
  */
-export default function PartsPage() {
+function PartsList() {
     usePageHeader("Parts")
     const board = usePartBoard()
     const { loading, loadError, actionError, setActionError, find, applyPart } = board
@@ -150,6 +158,7 @@ export default function PartsPage() {
 
     return (
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
+            <PartsViewSwitch />
             <div className="flex flex-wrap items-center gap-2 md:gap-3">
                 <label className={`${CONTROL} flex-1 min-w-40 md:max-w-xs flex items-center gap-2 focus-within:ring-2 focus-within:ring-[var(--theme-text-contrast)]`}>
                     <Search size={16} className="shrink-0 theme-subtext-color" aria-hidden="true" />

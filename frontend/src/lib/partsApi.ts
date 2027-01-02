@@ -40,6 +40,8 @@ export interface Part {
     created_by: string | null
     created_by_name: string | null
     task_count: number
+    /** Its spares on the shelf, if there is an item for them. */
+    inventory?: { id: string; quantity: number } | null
     /** The main PDF, or null. */
     drawing: { id: string; filename: string; created_at: string } | null
     archived_at: string | null
