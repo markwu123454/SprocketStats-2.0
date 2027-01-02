@@ -1,7 +1,7 @@
-import { useState, useEffect, useContext, useCallback } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useParams, Outlet, NavLink, Link, Navigate, useLocation } from "react-router-dom"
 import { Home, Calendar, Users, Package, Trophy, CalendarClock, ListTodo } from "lucide-react"
-import { useBootstrapped, BootstrapContext } from "@/contexts/bootstrapContext"
+import { useBootstrapped } from "@/contexts/bootstrapContext"
 import { useIsOffline } from "@/contexts/authContext"
 import { OfflineUnavailable } from "@/components/Offline"
 import { EventContext } from "@/contexts/eventContext"
@@ -25,7 +25,6 @@ export default function EventShell() {
     const { eventKey } = useParams<{ eventKey: string }>()
     const location = useLocation()
     const [bootstrapEvent, setBootstrapEvent] = useBootstrapped<EventInfo | null>("current_event", null)
-    const [eventKeys] = useBootstrapped<string[]>("event_keys", [])
     const [scheduleEvents, setScheduleEvents] = useBootstrapped<EventEntry[]>("events", [])
 
     // The bootstrap copy is a snapshot from app load -- refetch so tab
@@ -51,32 +50,25 @@ export default function EventShell() {
     // to keep polling than to hide live data for an event we can't date.
     const archived = resolveEvents(scheduleEntry ? [scheduleEntry] : []).some(e => e.status === "done")
 
-    // /bootstrap already ran on app load and carries every valid event_key, so
-    // once it's resolved we can tell a real event from a 404 synchronously —
-    // no per-event fetch, no loading flash, before ever hitting the network.
-    const bootstrapCache = useContext(BootstrapContext)
-    const keysReady    = "event_keys" in bootstrapCache
-    const knownInvalid = keysReady && !!eventKey && !eventKeys.includes(eventKey)
-
     // Offline, only the event saved on the phone (bootstrap's current_event) has its page.
     const offline = useIsOffline()
     const seeded = bootstrapEvent?.event_key === eventKey ? bootstrapEvent : null
     const [info,      setInfo]      = useState<EventInfo | null>(seeded)
     const [loading,   setLoading]   = useState(!seeded)
-    const [fetchedNotFound, setFetchedNotFound] = useState(false)
-
-    const notFound = knownInvalid || fetchedNotFound
+    // Only the server says an event doesn't exist: anything saved at app load
+    // misses events added since.
+    const [notFound, setNotFound] = useState(false)
 
     useEffect(() => {
-        if (!eventKey || knownInvalid) return
+        if (!eventKey) return
         let cancelled = false
         fetchEventInfo(eventKey)
-            .then(data => { if (!cancelled) { setInfo(data); setLoading(false) } })
+            .then(data => { if (!cancelled) { setInfo(data); setNotFound(false); setLoading(false) } })
             .catch((err: { status?: number }) => {
-                if (!cancelled) { setFetchedNotFound(err?.status === 404); setLoading(false) }
+                if (!cancelled) { setNotFound(err?.status === 404); setLoading(false) }
             })
         return () => { cancelled = true }
-    }, [eventKey, knownInvalid])
+    }, [eventKey])
 
     // Archived events' results are final -- the initial /info fetch is enough.
     useEffect(() => {
@@ -88,8 +80,6 @@ export default function EventShell() {
         }, 20_000)
         return () => clearInterval(id)
     }, [eventKey, notFound, archived])
-
-    const isLoading = loading && !knownInvalid
 
     // Fresh info for the event bootstrap carries (the current one) is what this
     // page and the dashboard start from next time, not the copy from app load.
@@ -109,7 +99,7 @@ export default function EventShell() {
     }, [])
 
     return (
-        <EventContext.Provider value={{ eventKey: eventKey ?? "", info, loading: isLoading, archived, hiddenTabs: hiddenTabsOf(scheduleEntry), description: scheduleEntry?.description ?? null, updateInfo }}>
+        <EventContext.Provider value={{ eventKey: eventKey ?? "", info, loading, archived, hiddenTabs: hiddenTabsOf(scheduleEntry), description: scheduleEntry?.description ?? null, updateInfo }}>
             <div className="h-full flex flex-col">
                 <div
                     className="sticky top-0 z-10 border-b theme-border"

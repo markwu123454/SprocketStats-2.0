@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 import db
 from core import member_codes, qr_events
 from core.attendance_rules import credited_seconds_by_member
+from core.push_notify import TEAM_TZ
 from core.security import require_access, require_active
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,10 @@ require_leaderboards = require_access(permissions="leaderboards.view")
 
 
 def _week_bounds(now: datetime) -> tuple[datetime, datetime]:
-    start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    """Monday to Monday, local midnights in the team's time zone."""
+    local = now.astimezone(TEAM_TZ)
+    start = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Wall-clock arithmetic: still midnight when daylight saving changes mid-week.
     return start, start + timedelta(days=7)
 
 

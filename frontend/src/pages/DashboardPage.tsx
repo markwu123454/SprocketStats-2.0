@@ -1,4 +1,4 @@
-import {useEffect, useState, type ReactNode} from "react"
+import {useCallback, useEffect, useState, type ReactNode} from "react"
 import SlideLink from "@/components/SlideLink"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { useBootstrapped } from "@/contexts/bootstrapContext"
@@ -78,7 +78,6 @@ export default function DashboardPage() {
     const [meetings, setMeetings]   = useBootstrapped<MeetingHours[] | null>("meetings", null)
     const [rawEvents, setRawEvents] = useBootstrapped<EventEntry[]>("events", [])
     const [currentEvent]            = useBootstrapped<EventInfo | null>("current_event", null)
-    const [eventKeys]               = useBootstrapped<string[]>("event_keys", [])
     const [showCode, setShowCode] = useState(false)
     const [showScanner, setShowScanner] = useState(false)
     const [tasks, setTasks] = useBootstrapped<Task[] | null>("tasks", null)
@@ -117,7 +116,8 @@ export default function DashboardPage() {
     // decided purely by schedule.
     const active  = pickActiveEvent(rawEvents, new Date(nowMs))
     const key     = active ? hubKeyOf(active) : undefined
-    const hasHub  = !!key && eventKeys.includes(key)
+    // Every scheduled event has a hub, including one added since the app loaded.
+    const hasHub  = !!key
     const seeded  = currentEvent?.event_key === key ? currentEvent : null
 
     // Both refresh the bootstrap copy. A failed refresh keeps what's on screen
@@ -134,14 +134,20 @@ export default function DashboardPage() {
 
     // The backend already drops abandoned open entries, so an open one here
     // means the member is checked in right now.
-    useEffect(() => {
-        let cancelled = false
+    const loadAttendance = useCallback(() => {
         fetch(`${API}/attendance/me`, { credentials: "include" })
             .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-            .then((data: AttendanceEntry[]) => { if (!cancelled) setAttendance(data) })
-            .catch(() => { if (!cancelled) setAttendance(prev => prev ?? []) })
-        return () => { cancelled = true }
+            .then((data: AttendanceEntry[]) => setAttendance(data))
+            .catch(() => setAttendance(prev => prev ?? []))
     }, [setAttendance])
+
+    // A kiosk scan happens elsewhere, so look again whenever the member comes back.
+    useEffect(() => {
+        loadAttendance()
+        const onVisible = () => { if (document.visibilityState === "visible") loadAttendance() }
+        document.addEventListener("visibilitychange", onVisible)
+        return () => document.removeEventListener("visibilitychange", onVisible)
+    }, [loadAttendance])
 
     useEffect(() => {
         if (!canViewTasks) return
@@ -230,7 +236,7 @@ export default function DashboardPage() {
                     </button>
                 </div>
             </div>
-            {showCode && <MyCodeDialog onClose={() => setShowCode(false)} />}
+            {showCode && <MyCodeDialog onClose={() => { setShowCode(false); loadAttendance() }} />}
             {showScanner && <ScannerDialog onClose={() => setShowScanner(false)} />}
 
             {/* As many 20rem-or-wider columns as fit, so wide screens get more cards per row.

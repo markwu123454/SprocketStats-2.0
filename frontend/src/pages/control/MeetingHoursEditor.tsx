@@ -309,7 +309,12 @@ export default function MeetingHoursEditor({ onChanged, editId }: { onChanged?: 
         }
     }
 
+    // Loading another meeting replaces the form, so unsaved changes are asked about first.
     function handleEdit(row: MeetingRow) {
+        void confirmDiscard().then(ok => { if (ok) loadIntoForm(row) })
+    }
+
+    function loadIntoForm(row: MeetingRow) {
         const start = new Date(row.start_time)
         const end = new Date(row.end_time)
         setMode("edit")
@@ -332,8 +337,8 @@ export default function MeetingHoursEditor({ onChanged, editId }: { onChanged?: 
         const row = meetings.find(m => m.id === editId)
         if (!row) return
         openedEditId.current = editId
-        handleEdit(row)
-        // handleEdit is redefined each render; this should run only when the list or id changes.
+        loadIntoForm(row)
+        // loadIntoForm is redefined each render; this should run only when the list or id changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editId, loading, meetings])
 
@@ -349,10 +354,10 @@ export default function MeetingHoursEditor({ onChanged, editId }: { onChanged?: 
         setSelected(prev => prev.size === sortedMeetings.length ? new Set() : new Set(sortedMeetings.map(m => m.id)))
     }
 
-    function handleEditSelected() {
+    async function handleEditSelected() {
         const picked = sortedMeetings.filter(m => selected.has(m.id))
-        if (picked.length === 0) return
-        if (picked.length === 1) { handleEdit(picked[0]); return }
+        if (picked.length === 0 || !await confirmDiscard()) return
+        if (picked.length === 1) { loadIntoForm(picked[0]); return }
         const first = picked[0]
         setMode("bulk")
         setEditingId(null)

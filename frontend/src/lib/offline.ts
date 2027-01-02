@@ -126,8 +126,20 @@ export function hasPendingLogout(): boolean {
     return read(PENDING_LOGOUT_KEY) === "1"
 }
 
-function clearPendingLogout() {
+/** For a new sign-in: the sign-out still waiting to be sent would end that session instead. */
+export function clearPendingLogout() {
     write(PENDING_LOGOUT_KEY, null)
+}
+
+/** Send a waiting sign-out now, for a sign-in that leaves the page and can't clear it afterwards. */
+export async function flushPendingLogout(api: string, timeoutMs = CHECK_TIMEOUT_MS) {
+    if (!hasPendingLogout()) return
+    try {
+        const res = await fetch(`${api}/auth/logout`, {method: "POST", credentials: "include", signal: AbortSignal.timeout(timeoutMs)})
+        if (res.status < 500) clearPendingLogout()
+    } catch {
+        // Unreachable: the sign-in about to start will be too.
+    }
 }
 
 /** Forget everything offline mode saved (the pending sign-out stays until it's done). */

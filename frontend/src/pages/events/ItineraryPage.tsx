@@ -4,12 +4,13 @@ import { Pencil, Plus } from "lucide-react"
 import { useEventContext } from "@/contexts/eventContext"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { can } from "@/lib/permissions"
-import { patchEventContent, type ItineraryItem } from "@/lib/eventApi"
+import type { EventInfo, ItineraryItem } from "@/lib/eventApi"
+import { ContentChanged, saveEventList } from "@/lib/eventContentSave"
 import {
     buildDt,
     currentItineraryIndex,
     dayKey,
-    replaceDay,
+    editDay,
     saveErrorMessage,
     validateItineraryDay,
     type ItineraryRowDraft,
@@ -78,22 +79,42 @@ export default function ItineraryPage() {
         }
     }, [loading])
 
+    // Someone else's version, shown once the editor that clashed with it closes.
+    const newer = useRef<Partial<EventInfo> | null>(null)
+
     function startEdit(day: string) {
         setSaveError(null)
         setEditingDay(day)
     }
 
     function stopEdit() {
+        if (newer.current) updateInfo(newer.current)
+        newer.current = null
         setSaveError(null)
         setEditingDay(null)
     }
 
+    // Replaces one day's items, as long as nobody else has changed that day.
+    async function saveDay(day: string, original: ItineraryItem[], next: ItineraryItem[], fallback: string) {
+        setSaving(true)
+        setSaveError(null)
+        try {
+            const itinerary = await saveEventList(eventKey, "itinerary", info?.itinerary ?? [],
+                list => editDay(list, day, original, next))
+            updateInfo({ itinerary })
+            newer.current = null
+            setEditingDay(null)
+        } catch (e) {
+            if (e instanceof ContentChanged) newer.current = e.latest
+            setSaveError(saveErrorMessage(e, fallback))
+        } finally {
+            setSaving(false)
+        }
+    }
+
     // `originalDay` is the day key the edited rows used to live under (null
     // for a brand-new day); `newDay` is whatever the editor is currently
-    // showing (equal to `originalDay` unless this is a new day). Reading
-    // `info` here rather than from a value captured when the editor opened
-    // means the save is always based on the latest known itinerary, so an
-    // edit to one day can't clobber a concurrent edit to another.
+    // showing (equal to `originalDay` unless this is a new day).
     async function handleSaveDay(originalDay: string | null, newDay: string, rows: ItineraryRowDraft[]) {
         const err = validateItineraryDay(newDay, rows)
         if (err) { setSaveError(err); return }
@@ -110,36 +131,15 @@ export default function ItineraryPage() {
             detail: row.detail.trim() ? row.detail.trim() : null,
         }))
 
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const dayToReplace = originalDay ?? newDay
-            const updated = replaceDay(current, dayToReplace, builtItems)
-            const result = await patchEventContent(eventKey, { itinerary: updated })
-            updateInfo({ itinerary: result.itinerary })
-            setEditingDay(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't save the itinerary. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        const day = originalDay ?? newDay
+        await saveDay(day, current.filter(it => dayKey(it.dt) === day), builtItems,
+            "Couldn't save the itinerary. Try again.")
     }
 
     async function handleDeleteDay(day: string) {
         if (!await confirmDialog({ title: "Delete this day's itinerary?", body: "This can't be undone.", confirmLabel: "Delete", danger: true })) return
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const current = info?.itinerary ?? []
-            const updated = replaceDay(current, day, [])
-            const result = await patchEventContent(eventKey, { itinerary: updated })
-            updateInfo({ itinerary: result.itinerary })
-            setEditingDay(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't delete this day. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        const original = (info?.itinerary ?? []).filter(it => dayKey(it.dt) === day)
+        await saveDay(day, original, [], "Couldn't delete this day. Try again.")
     }
 
     const itinerary = info?.itinerary ?? []

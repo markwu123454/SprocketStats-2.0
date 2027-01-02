@@ -5,6 +5,8 @@ import {
     cleanStrings,
     currentItineraryIndex,
     dayKey,
+    editDay,
+    editEntry,
     groupItineraryByDay,
     replaceDay,
     saveErrorMessage,
@@ -282,5 +284,33 @@ describe("validateInstruction", () => {
 
     it("rejects a body over the length cap", () => {
         expect(validateInstruction("Departure", "x".repeat(2001))).not.toBeNull()
+    })
+})
+
+describe("editing a list someone else may have changed", () => {
+    const a = { category: "A", items: ["1"] }
+    const b = { category: "B", items: ["2"] }
+    const name = (c: typeof a) => c.category.toLowerCase()
+
+    it("changes the entry wherever it now sits, keeping the others", () => {
+        const next = { category: "A", items: ["1", "2"] }
+        expect(editEntry([b, a], a, next, name)).toEqual([b, next])
+        expect(editEntry([b, a], a, null)).toEqual([b])
+        expect(editEntry([b], null, a, name)).toEqual([b, a])
+    })
+
+    it("refuses when the entry changed, is gone, or the name is taken", () => {
+        expect(editEntry([{ ...a, items: ["9"] }], a, b)).toBeNull()
+        expect(editEntry([], a, null)).toBeNull()
+        expect(editEntry([a], null, { category: "a", items: [] }, name)).toBeNull()
+    })
+
+    it("does the same for one itinerary day", () => {
+        const fri = { dt: "2027-01-01T09:00:00", label: "Fri", detail: null }
+        const sat = { dt: "2027-01-02T09:00:00", label: "Sat", detail: null }
+        const later = { ...sat, label: "Later" }
+        expect(editDay([fri, sat], "2027-01-02", [sat], [later])).toEqual([fri, later])
+        expect(editDay([fri, later], "2027-01-02", [sat], [])).toBeNull()
+        expect(editDay([sat], "2027-01-02", [], [later])).toBeNull()
     })
 })

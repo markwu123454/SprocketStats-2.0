@@ -1,10 +1,11 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Pencil, Plus } from "lucide-react"
 import { useEventContext } from "@/contexts/eventContext"
 import { useIsOffline, useOnboardedUser } from "@/contexts/authContext"
 import { can } from "@/lib/permissions"
-import { patchEventContent, type Instruction, type PackingCategory } from "@/lib/eventApi"
-import { cleanStrings, saveErrorMessage, validateInstruction, validatePackingCategory } from "@/lib/eventContent"
+import type { EventInfo, Instruction, PackingCategory } from "@/lib/eventApi"
+import { cleanStrings, editEntry, saveErrorMessage, validateInstruction, validatePackingCategory } from "@/lib/eventContent"
+import { ContentChanged, saveEventList } from "@/lib/eventContentSave"
 import PackingCategoryEditor from "@/components/events/PackingCategoryEditor"
 import InstructionEditor from "@/components/events/InstructionEditor"
 import Button from "@/components/ui/Button"
@@ -45,94 +46,69 @@ export default function PackingPage() {
         })
     }
 
+    // Someone else's version, shown once the editor that clashed with it closes.
+    const newer = useRef<Partial<EventInfo> | null>(null)
+
     function stopEditing() {
+        if (newer.current) updateInfo(newer.current)
+        newer.current = null
         setSaveError(null)
         setEditing(null)
     }
 
-    // Reads `info` fresh at save time (not a value captured when the editor
-    // opened) so this save is always layered on the latest known content —
-    // an edit to one category can't clobber a concurrent edit to another.
+    const categoryName = (c: PackingCategory) => c.category.toLowerCase()
+
+    async function save<F extends "packing_list" | "instructions">(
+        field: F, edit: (list: NonNullable<EventInfo[F]>) => NonNullable<EventInfo[F]> | null, fallback: string,
+    ) {
+        setSaving(true)
+        setSaveError(null)
+        try {
+            const shown = (info?.[field] ?? []) as NonNullable<EventInfo[F]>
+            updateInfo({ [field]: await saveEventList(eventKey, field, shown, edit) })
+            newer.current = null
+            setEditing(null)
+        } catch (e) {
+            if (e instanceof ContentChanged) newer.current = e.latest
+            setSaveError(saveErrorMessage(e, fallback))
+        } finally {
+            setSaving(false)
+        }
+    }
+
     async function handleSaveCategory(originalName: string | null, newName: string, items: string[]) {
         const current = info?.packing_list ?? []
         const others = current.filter(c => c.category !== originalName).map(c => c.category)
         const err = validatePackingCategory(newName, items, others)
         if (err) { setSaveError(err); return }
 
-        const cleanedItems = cleanStrings(items)
-        const trimmedName = newName.trim()
-        const updated: PackingCategory[] = originalName === null
-            ? [...current, { category: trimmedName, items: cleanedItems }]
-            : current.map(c => (c.category === originalName ? { category: trimmedName, items: cleanedItems } : c))
-
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const result = await patchEventContent(eventKey, { packing_list: updated })
-            updateInfo({ packing_list: result.packing_list })
-            setEditing(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't save the packing list. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        const original = current.find(c => c.category === originalName) ?? null
+        const entry: PackingCategory = { category: newName.trim(), items: cleanStrings(items) }
+        await save("packing_list", list => editEntry(list, original, entry, categoryName),
+            "Couldn't save the packing list. Try again.")
     }
 
     async function handleDeleteCategory(name: string) {
         if (!await confirmDialog({ title: "Delete this category?", body: `Delete the "${name}" category? This can't be undone.`, confirmLabel: "Delete", danger: true })) return
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const current = info?.packing_list ?? []
-            const updated = current.filter(c => c.category !== name)
-            const result = await patchEventContent(eventKey, { packing_list: updated })
-            updateInfo({ packing_list: result.packing_list })
-            setEditing(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't delete this category. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        const original = info?.packing_list?.find(c => c.category === name)
+        if (!original) return
+        await save("packing_list", list => editEntry(list, original, null), "Couldn't delete this category. Try again.")
     }
 
     async function handleSaveInstruction(originalIndex: number | null, heading: string, body: string) {
         const err = validateInstruction(heading, body)
         if (err) { setSaveError(err); return }
 
-        const current = info?.instructions ?? []
+        const original = originalIndex === null ? null : info?.instructions?.[originalIndex] ?? null
         const entry: Instruction = { heading: heading.trim(), body: body.trim() }
-        const updated: Instruction[] = originalIndex === null
-            ? [...current, entry]
-            : current.map((instr, i) => (i === originalIndex ? entry : instr))
-
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const result = await patchEventContent(eventKey, { instructions: updated })
-            updateInfo({ instructions: result.instructions })
-            setEditing(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't save the instructions. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        await save("instructions", list => editEntry(list, original, entry), "Couldn't save the instructions. Try again.")
     }
 
     async function handleDeleteInstruction(index: number) {
         if (!await confirmDialog({ title: "Delete this instruction?", body: "This can't be undone.", confirmLabel: "Delete", danger: true })) return
-        setSaving(true)
-        setSaveError(null)
-        try {
-            const current = info?.instructions ?? []
-            const updated = current.filter((_, i) => i !== index)
-            const result = await patchEventContent(eventKey, { instructions: updated })
-            updateInfo({ instructions: result.instructions })
-            setEditing(null)
-        } catch (e) {
-            setSaveError(saveErrorMessage(e, "Couldn't delete this instruction. Try again."))
-        } finally {
-            setSaving(false)
-        }
+        const original = info?.instructions?.[index]
+        if (!original) return
+        await save("instructions", list => editEntry(list, original, null), "Couldn't delete this instruction. Try again.")
     }
 
     return (

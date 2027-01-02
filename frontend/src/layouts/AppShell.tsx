@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react"
+import { useState, useRef, useEffect, useLayoutEffect, type KeyboardEvent, type ReactNode } from "react"
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth, useOnboardedUser } from "@/contexts/authContext"
 import {
@@ -43,6 +43,7 @@ export default function AppShell() {
     // The current page's title, set by the page through usePageHeader.
     const [pageHeader, setPageHeader] = useState<PageHeader | null>(null)
     const menuRef       = useRef<HTMLDivElement>(null)
+    const menuButtonRef = useRef<HTMLButtonElement>(null)
     const mainRef       = useRef<HTMLElement>(null)
 
     // <main> is the scroller and outlives the page, so a new page would open at the
@@ -83,6 +84,24 @@ export default function AppShell() {
         document.addEventListener("mousedown", onClickOutside)
         return () => document.removeEventListener("mousedown", onClickOutside)
     }, [])
+
+    const menuItems = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+
+    useEffect(() => { if (menuOpen) menuItems()[0]?.focus() }, [menuOpen])
+
+    // The keys a menu is expected to answer, as on the Members row menu.
+    function onMenuKeyDown(e: KeyboardEvent) {
+        if (!menuOpen) return
+        if (e.key === "Escape") { setMenuOpen(false); menuButtonRef.current?.focus(); return }
+        // From the button, so Tab carries on from where the menu was opened.
+        if (e.key === "Tab") { setMenuOpen(false); menuButtonRef.current?.focus(); return }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+        e.preventDefault()
+        const items = menuItems()
+        const i = items.indexOf(document.activeElement as HTMLElement)
+        const from = i < 0 && e.key === "ArrowUp" ? 0 : i
+        items[(from + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
+    }
 
     function toggleSidebar() {
         setSidebarCollapsed(prev => {
@@ -196,8 +215,9 @@ export default function AppShell() {
                     {offline && <OfflineLabel className={pageHeader ? "hidden md:flex" : ""} />}
 
                     {/* Desktop user menu */}
-                    <div className="relative hidden md:block" ref={menuRef}>
+                    <div className="relative hidden md:block" ref={menuRef} onKeyDown={onMenuKeyDown}>
                         <button
+                            ref={menuButtonRef}
                             onClick={() => setMenuOpen(v => !v)}
                             aria-haspopup="menu"
                             aria-expanded={menuOpen}
@@ -436,7 +456,7 @@ function ControlPanelNav({
                 />
             </button>
             {open && (
-                <div className="flex flex-col gap-0.5 mt-0.5 pl-3 ml-2 border-l theme-border">
+                <div className="flex flex-col gap-0.5 mt-0.5 pl-1 ml-2 border-l theme-border">
                     {sections.map(({ to, label, icon: Icon }) => {
                         const active = pathname === `/control/${to}` || pathname.startsWith(`/control/${to}/`)
                         return (
