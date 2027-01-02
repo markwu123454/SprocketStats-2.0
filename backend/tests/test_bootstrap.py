@@ -15,7 +15,7 @@ from endpoints import bootstrap as bs
 
 NEW_KEYS = {
     "tasks", "task_people", "meeting_schedule", "meeting_absences",
-    "attendance_leaderboard", "roles", "attendance_me",
+    "attendance_leaderboard", "roles", "attendance_me", "parts",
 }
 MEMBER = {"sub": "member-1", "role": "cad_member"}
 CAPTAIN = {"sub": "captain-1", "role": "captain"}
@@ -26,14 +26,14 @@ VISITOR = {"sub": "visitor-1", "role": "visitor"}
 MEMBER_KEYS = {
     "events", "meetings", "user_tags", "current_event", "event_keys", "tasks",
     "task_people", "meeting_schedule", "meeting_absences", "attendance_leaderboard",
-    "attendance_me", "roles",
+    "attendance_me", "roles", "parts",
 }
 
 HANDLERS = [
     "list_events", "get_meetings", "get_all_assignments", "get_user_tags",
     "list_members", "get_current_event_info", "list_event_keys", "list_tasks",
     "list_task_people", "list_meeting_schedule", "list_meeting_absences",
-    "get_leaderboard", "auth_roles", "get_my_attendance",
+    "get_leaderboard", "auth_roles", "get_my_attendance", "list_parts",
 ]
 
 
@@ -60,6 +60,7 @@ async def test_new_keys_present_for_active_user(handlers):
     handlers["get_leaderboard"].assert_awaited_once_with(MEMBER)
     handlers["auth_roles"].assert_awaited_once_with(MEMBER)
     handlers["get_my_attendance"].assert_awaited_once_with(MEMBER)
+    handlers["list_parts"].assert_awaited_once_with(user=MEMBER)
     assert result["tasks"] == "list_tasks-result"
 
 
@@ -85,7 +86,7 @@ async def test_visitor_gets_only_schedules_and_their_own_data(handlers):
     result = await bs.bootstrap(VISITOR)
     assert result.keys() == {"events", "meetings", "meeting_schedule", "user_tags", "attendance_me", "roles"}
     for name in ("get_current_event_info", "list_event_keys", "list_tasks", "list_task_people",
-                 "list_meeting_absences", "get_leaderboard", "get_all_assignments", "list_members"):
+                 "list_meeting_absences", "get_leaderboard", "get_all_assignments", "list_members", "list_parts"):
         handlers[name].assert_not_awaited()
 
 

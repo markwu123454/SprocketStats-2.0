@@ -2,6 +2,7 @@ import asyncpg
 import logging
 from fastapi import HTTPException
 from .connection import DB_NAME, db_connection
+from .parts import PartLinkError, insert_task_parts
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,12 @@ _SELECT_TASK = """
            ) AS contributors,
            (SELECT count(*) FROM task_notes n
             LEFT JOIN users nu ON nu.id = n.author_id
-            WHERE n.task_id = t.id AND nu.banned_at IS NULL) AS note_count
+            WHERE n.task_id = t.id AND nu.banned_at IS NULL) AS note_count,
+           (SELECT count(*) FROM task_parts tp JOIN parts p ON p.id = tp.part_id
+            WHERE tp.task_id = t.id AND p.archived_at IS NULL) AS part_count,
+           (SELECT count(*) FROM task_parts tp JOIN parts p ON p.id = tp.part_id
+            WHERE tp.task_id = t.id AND p.archived_at IS NULL
+              AND p.stage IN ('made', 'installed')) AS parts_made_count
     FROM tasks t
     LEFT JOIN users a ON a.id = t.assignee_id
     LEFT JOIN users c ON c.id = t.created_by
@@ -163,29 +169,38 @@ async def create_task(
     assignee_id: str | None,
     created_by: str,
     event_key: str | None = None,
+    part_ids: list | None = None,
 ) -> asyncpg.Record:
     """Insert a new task and return it in the joined shape callers expect.
 
     Status always starts at the column default (`todo`) -- creation never takes
-    a status, matching the contract (only PATCH/claim/review move it).
+    a status, matching the contract (only PATCH/claim/review move it). The task
+    and its part links are one transaction: a bad part id creates nothing.
+
+    :raises PartLinkError: If any of `part_ids` is unknown or archived.
     """
     async with db_connection(DB_NAME) as conn:
         try:
-            row = await conn.fetchrow(
-                """
-                INSERT INTO tasks (title, area, bucket, priority, due_date, assignee_id, created_by, event_key)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                RETURNING id
-                """,
-                title,
-                area,
-                bucket,
-                priority,
-                due_date,
-                assignee_id,
-                created_by,
-                event_key,
-            )
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO tasks (title, area, bucket, priority, due_date, assignee_id, created_by, event_key)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    RETURNING id
+                    """,
+                    title,
+                    area,
+                    bucket,
+                    priority,
+                    due_date,
+                    assignee_id,
+                    created_by,
+                    event_key,
+                )
+                if part_ids:
+                    await insert_task_parts(conn, row["id"], part_ids, created_by)
+        except PartLinkError:
+            raise
         except Exception as e:
             logger.error("create_task failed: %s", e)
             raise HTTPException(status_code=500, detail="Failed to create task")

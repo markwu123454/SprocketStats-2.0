@@ -32,6 +32,7 @@ from .meeting_hours import (
     list_meetings as list_meeting_schedule,
 )
 from .members import list_members
+from .parts import list_parts
 from .tags import get_all_assignments, get_user_tags
 from .tasks import list_tasks, list_people as list_task_people
 
@@ -69,6 +70,7 @@ router = APIRouter()
 #   event_keys       → GET /events/list_events
 #   tasks            → GET /tasks
 #   task_people      → GET /tasks/people
+#   parts            → GET /parts
 #   meeting_schedule → GET /meeting-hours
 #   meeting_absences → GET /meeting-hours/absences
 #   attendance_leaderboard → GET /attendance/leaderboard
@@ -89,6 +91,7 @@ ENDPOINTS: list[tuple[str, object, str | None]] = [
     ("event_keys",      lambda u: list_event_keys(u),             "events.details"),
     ("tasks",           lambda u: list_tasks(None, u),            "tasks.view"),
     ("task_people",     lambda u: list_task_people(u),            "tasks.view"),
+    ("parts",           lambda u: list_parts(user=u),             "parts.view"),
     ("meeting_schedule", lambda u: list_meeting_schedule(u),      None),
     ("meeting_absences", lambda u: list_meeting_absences(u),      "meetings.details"),
     ("attendance_leaderboard", lambda u: get_leaderboard(u),      "leaderboards.view"),
