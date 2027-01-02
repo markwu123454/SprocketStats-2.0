@@ -316,7 +316,7 @@ async def link_task_parts(task_id, part_ids: list, added_by: str) -> bool:
             if await conn.fetchval("SELECT id FROM tasks WHERE id = $1 FOR UPDATE", task_id) is None:
                 return False
             if await insert_task_parts(conn, task_id, part_ids, added_by):
-                await conn.execute("UPDATE tasks SET updated_at = now() WHERE id = $1", task_id)
+                await conn.execute("UPDATE tasks SET uses_parts = true, updated_at = now() WHERE id = $1", task_id)
     return True
 
 
@@ -331,7 +331,16 @@ async def unlink_task_part(task_id, part_id) -> None:
                 "DELETE FROM task_parts WHERE task_id = $1 AND part_id = $2", task_id, part_id,
             )
             if result != "DELETE 0":
-                await conn.execute("UPDATE tasks SET updated_at = now() WHERE id = $1", task_id)
+                # A live part leaving keeps the section, even if it was turned off while the part was archived.
+                await conn.execute(
+                    """
+                    UPDATE tasks SET updated_at = now(), uses_parts = uses_parts
+                        OR EXISTS (SELECT 1 FROM parts WHERE id = $2 AND archived_at IS NULL)
+                    WHERE id = $1
+                    """,
+                    task_id,
+                    part_id,
+                )
 
 
 __all__ = [

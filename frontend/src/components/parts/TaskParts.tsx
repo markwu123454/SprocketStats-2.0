@@ -91,7 +91,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
         const picker = opening.current
         const list = await linkTaskParts(task.id, parts.map(p => p.id)).catch((err: unknown) => {
             // The picker says so itself, unless it was closed while this was on the way.
-            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't add the parts."))
+            if (opening.current !== picker) board.setActionError(failMessage(err, "Couldn't link the parts."))
             throw err
         })
         version.current++
@@ -166,7 +166,7 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             {canLink && !pending && (
                 <button ref={addButton} type="button" onClick={() => { opening.current += 1; setPicking(true) }}
                     className={`${compactButtonClass} self-start mt-1 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                    <Plus size={14} aria-hidden="true" />Add parts
+                    <Plus size={14} aria-hidden="true" />Link part
                 </button>
             )}
             {picking && <PartPicker board={partBoard} exclude={shown?.map(p => p.id)} onConfirm={link} onClose={() => { opening.current += 1; setPicking(false) }} />}

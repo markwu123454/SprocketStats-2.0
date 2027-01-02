@@ -6,6 +6,7 @@ interface ToggleProps {
     disabled?: boolean
     "aria-label"?: string
     "aria-labelledby"?: string
+    "aria-describedby"?: string
     className?: string
 }
 
@@ -18,6 +19,7 @@ export default function Toggle({checked, onChange, disabled = false, className =
             aria-checked={checked}
             aria-label={aria["aria-label"]}
             aria-labelledby={aria["aria-labelledby"]}
+            aria-describedby={aria["aria-describedby"]}
             disabled={disabled}
             onClick={() => onChange(!checked)}
             className={`relative inline-flex shrink-0 w-11 h-6 rounded-full border theme-outline transition-colors duration-200 before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-[''] disabled:opacity-40 disabled:cursor-not-allowed ${focusRing} ${className}`.trim()}

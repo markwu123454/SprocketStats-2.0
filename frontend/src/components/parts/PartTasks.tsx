@@ -80,7 +80,7 @@ function useTaskList(enabled: boolean) {
     return { tasks, failed, load, patch }
 }
 
-/** The tasks a part is on, in its details, and adding or removing them. */
+/** The tasks a part is on, in its details, and linking or unlinking them. */
 export default function PartTasks({ part, board }: { part: Part; board: PartBoard }) {
     const user = useOnboardedUser()
     const mayLink = !board.offline && can(user.permissions, "tasks.participate") && can(user.permissions, "parts.view")
@@ -133,7 +133,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                 const parts = await linkTaskParts(task.id, [part.id])
                 const updated = parts.find(p => p.id === part.id)
                 if (updated) board.applyPart(updated)
-                patch(task.id, t => ({ ...t, part_count: parts.length, parts_made_count: parts.filter(isPartDone).length }))
+                patch(task.id, t => ({ ...t, uses_parts: true, part_count: parts.length, parts_made_count: parts.filter(isPartDone).length }))
                 setLinked(prev => [...(prev ?? []).filter(t => t.id !== task.id), { id: task.id, title: task.title, status: task.status }])
             } catch (err) {
                 missed.push(task.title)
@@ -142,7 +142,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
         }
         setAttempt(n => n + 1)
         if (missed.length === 0) return null
-        const message = `Couldn't add to ${missed.join(", ")}.${reason && ` ${reason}`}`
+        const message = `Couldn't link ${missed.join(", ")}.${reason && ` ${reason}`}`
         // The picker says so itself, unless it was closed while this was on the way.
         if (opening.current !== picker) board.setActionError(message)
         void load()
@@ -167,7 +167,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                 parts_made_count: Math.max(0, t.parts_made_count - (isPartDone(now) ? 1 : 0)),
             })
         } catch (err) {
-            board.setActionError(failMessage(err, `Couldn't remove it from ${task.title}.`))
+            board.setActionError(failMessage(err, `Couldn't unlink ${task.title}.`))
         }
         // Whether or not it worked, show what the server has now.
         setAttempt(n => n + 1)
@@ -199,7 +199,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                                         <span className="shrink-0 text-xs theme-subtext-color">{STATUS_LABEL[t.status]}</span>
                                     </Link>
                                     {mayLink && (
-                                        <Button variant="icon" data-remove aria-label={`Remove from ${t.title}`} aria-disabled={removing}
+                                        <Button variant="icon" data-remove aria-label={`Unlink ${t.title}`} aria-disabled={removing}
                                             className={`shrink-0 ${waitingClass}`}
                                             onClick={e => void remove(t, i, e.currentTarget)}>
                                             <Unlink size={16} aria-hidden="true" />
@@ -214,7 +214,7 @@ export default function PartTasks({ part, board }: { part: Part; board: PartBoar
                         <button ref={addButton} type="button"
                             onClick={() => { opening.current += 1; setPicking(true); void load() }}
                             className={`${compactButtonClass} self-start mt-2 border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
-                            <Plus size={14} aria-hidden="true" />Add to task
+                            <Plus size={14} aria-hidden="true" />Link task
                         </button>
                     )}
                 </div>
