@@ -95,6 +95,9 @@ class FileStore(PartsStore):
 
     # ── db ──────────────────────────────────────────────────────────────
 
+    async def list_part_handoffs(self, part_id):
+        return []
+
     async def list_part_files(self, part_id):
         return [self._file_row(f) for f in self._checked(str(part_id))]
 
@@ -184,7 +187,7 @@ _DB_CALLS = (
     "get_part", "list_parts", "list_part_tasks", "list_task_parts", "link_task_parts", "create_part",
     "update_part", "progress_part", "set_part_archived", "find_part_subsystem", "find_task_area", "get_task", "create_task", "get_user", "get_comp_event",
     "list_part_files", "get_part_file", "add_part_file", "confirm_part_file", "make_main_part_file",
-    "discard_unconfirmed_file", "delete_part_file",
+    "discard_unconfirmed_file", "delete_part_file", "list_part_handoffs",
 )
 _STORAGE_CALLS = ("enabled", "presign_upload", "head", "read_start", "presign_download", "delete")
 
@@ -394,6 +397,14 @@ def test_confirm_accepts_real_headers_and_returns_the_part(app, store, kind, dat
     assert set(listed) == {"id", "kind", "filename", "size_bytes", "main", "uploaded_by_name", "created_at"}
     assert (listed["id"], listed["main"], listed["uploaded_by_name"]) == (file, True, "Cad One")
     assert client.post(f"/parts/files/{file}/confirm").json() == first.json()
+
+
+@pytest.mark.parametrize("action", ["confirm", "main"])
+def test_the_returned_part_shows_the_viewer_their_own_picture(app, store, action):
+    part = store.add_part(maker_id=CAD["sub"], maker_picture=None)
+    file = store.add_file(part, confirmed=action == "main")
+    body = _as(app, {**CAD, "picture": "mine"}).post(f"/parts/files/{file}/{action}").json()
+    assert body["maker_picture"] == "mine"
 
 
 @pytest.mark.parametrize("kind, data", [
@@ -611,11 +622,16 @@ class FakeConnection:
 
     async def fetchval(self, query, *args):
         query = self._note(query)
+        if query.startswith("SELECT banned_at"):
+            return False
         return self.file_count if query.startswith("SELECT count(*)") else "some-id"
 
     async def fetchrow(self, query, *args):
         self._note(query)
-        return {"id": "some-id", "part_id": "p", "archived_at": self.archived_at, "confirmed_at": self.confirmed_at}
+        return {
+            "id": "some-id", "part_id": "p", "kind": "pdf", "uploaded_by": "u", "designer_id": "someone",
+            "archived_at": self.archived_at, "confirmed_at": self.confirmed_at,
+        }
 
     async def fetch(self, query, *args):
         query = self._note(query)

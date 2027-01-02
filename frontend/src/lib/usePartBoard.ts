@@ -157,9 +157,10 @@ export function usePartBoard(): PartBoard {
     const applyPart = useCallback((updated: Part | PartWithTasks) => {
         changes.current++
         // GET /parts/{id} adds the tasks and files; the list doesn't hold them.
-        const part: Part & { tasks?: unknown; files?: unknown } = { ...updated }
+        const part: Part & { tasks?: unknown; files?: unknown; handoffs?: unknown } = { ...updated }
         delete part.tasks
         delete part.files
+        delete part.handoffs
         const archived = part.archived_at !== null
         const without = (list: Part[]) => list.filter(p => p.id !== part.id)
         const upsert = (list: Part[]) => list.some(p => p.id === part.id)

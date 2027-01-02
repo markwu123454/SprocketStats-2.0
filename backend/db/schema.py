@@ -102,6 +102,43 @@ _PART_FILES_DDL = """
     CREATE INDEX IF NOT EXISTS part_files_part_id_idx ON part_files (part_id);
 """
 
+# Shared by init_db and migration 23 (idempotent). Who designed a part and who
+# is making it (either may be nobody), the helpers with the making, the history
+# of both and the notes. A handoff's time is the clock's, not the transaction's
+# start, so rows that waited for the part's lock still sort in the order they
+# happened.
+_PART_PEOPLE_DDL = """
+    ALTER TABLE parts ADD COLUMN IF NOT EXISTS designer_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE parts ADD COLUMN IF NOT EXISTS maker_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS parts_designer_id_idx ON parts (designer_id);
+    CREATE INDEX IF NOT EXISTS parts_maker_id_idx ON parts (maker_id);
+    CREATE TABLE IF NOT EXISTS part_contributors (
+        part_id  UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        user_id  TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (part_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS part_handoffs (
+        id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_id    UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        role       TEXT        NOT NULL CHECK (role IN ('designer','maker')),
+        from_user  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        to_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        by_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        note       TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+    CREATE INDEX IF NOT EXISTS part_handoffs_part_id_idx ON part_handoffs (part_id);
+    CREATE TABLE IF NOT EXISTS part_notes (
+        id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_id    UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        author_id  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        body       TEXT        NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS part_notes_part_id_idx ON part_notes (part_id, created_at);
+"""
+
 # Run once by migration 24: tasks linked before the column existed show their parts.
 _USES_PARTS_BACKFILL = """
     UPDATE tasks SET uses_parts = true
@@ -578,6 +615,7 @@ async def init_db():
                 )
                 await conn.execute(_PARTS_DDL)
                 await conn.execute(_PART_FILES_DDL)
+                await conn.execute(_PART_PEOPLE_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1131,6 +1169,19 @@ async def _migration_0022_part_files(conn) -> None:
     await conn.execute(_PART_FILES_DDL)
 
 
+async def _migration_0023_part_people(conn) -> None:
+    """Designed by and Made by on parts, and questions between the two."""
+    await conn.execute(_PART_PEOPLE_DDL)
+    # Whoever added an existing part designed it. Not in the DDL, which runs on
+    # every startup and would undo setting a designer free; the history check
+    # does the same for a re-run of this step.
+    await conn.execute("""
+        UPDATE parts SET designer_id = created_by
+        WHERE designer_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM part_handoffs h WHERE h.part_id = parts.id AND h.role = 'designer')
+    """)
+
+
 async def _migration_0024_task_uses_parts(conn) -> None:
     """Whether a task shows a Parts section; off unless it uses parts."""
     await conn.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS uses_parts BOOLEAN NOT NULL DEFAULT false")
@@ -1163,8 +1214,7 @@ _MIGRATIONS = [
     (20, _migration_0020_task_boards),
     (21, _migration_0021_parts),
     (22, _migration_0022_part_files),
-    # 23 belongs to work that merges later. The runner applies whatever is
-    # missing, so the gap is harmless.
+    (23, _migration_0023_part_people),
     (24, _migration_0024_task_uses_parts),
 ]
 

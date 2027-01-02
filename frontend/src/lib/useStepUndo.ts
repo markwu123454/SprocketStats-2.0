@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { nextStep } from "@/lib/partRules"
-import type { Part, ProgressChange } from "@/lib/partsApi"
+import { handOffPart, type Part, type ProgressChange } from "@/lib/partsApi"
+import { failMessage } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
 
 const UNDO_MS = 6000
@@ -80,6 +81,16 @@ export function useStepUndo(board: PartBoard, onSaved?: (part: Part) => void) {
         if (!failed && now.qty_made !== before.qty_made) {
             const counted = await send(now, { qty_made: before.qty_made })
             if (!counted) failed = true
+        }
+        // Starting a part nobody had also put this person's name on it.
+        if (!failed && !before.maker_id && now.maker_id && now.maker_id === part.maker_id) {
+            try {
+                now = await handOffPart(now.id, "maker", null, now.maker_id)
+                board.applyPart(now)
+                onSaved?.(now)
+            } catch (err) {
+                board.setActionError(failMessage(err, "Couldn't take your name off the part."))
+            }
         }
         busy.current.delete(part.id)
         // Still there for another go. If someone else moved the part, the refresh takes it away.

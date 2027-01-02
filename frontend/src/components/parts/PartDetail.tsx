@@ -7,6 +7,8 @@ import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
 import PartDrawings from "@/components/parts/PartDrawings"
 import PartFormSheet from "@/components/parts/PartFormSheet"
+import PartPeople from "@/components/parts/PartPeople"
+import PartQuestions from "@/components/parts/PartQuestions"
 import PartTasks from "@/components/parts/PartTasks"
 import { countChange, nextStep, stageChoices } from "@/lib/partRules"
 import { PROCESS_LABEL, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
@@ -66,6 +68,13 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const stageText = <span className="text-sm font-semibold theme-text-contrast">{STAGE_LABEL[part.stage]}</span>
     // With nothing to press, stage and count are two more facts and line up with the rest.
     const readOnly = choices.length === 0
+    const question = useRef<HTMLTextAreaElement>(null)
+    // Focused in the tap itself, or a phone won't raise its keyboard.
+    const ask = () => {
+        question.current?.scrollIntoView?.({ block: "center" })
+        question.current?.focus({ preventScroll: true })
+    }
+    const people = <PartPeople part={part} board={board} onAsk={ask} />
     const rows: [string, ReactNode][] = [
         ...(readOnly ? [["Stage", stageText], ["Quantity", count]] as [string, ReactNode][] : []),
         ...facts.filter(([, value]) => value),
@@ -104,6 +113,9 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                 </div>
             )}
 
+            {/* Under the stage, which is among the facts when there's nothing to press. */}
+            {!readOnly && people}
+
             {rows.length > 0 && (
                 <div className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-baseline ${readOnly ? "" : "border-t theme-border pt-4"}`}>
                     {rows.map(([label, value]) => (
@@ -115,6 +127,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                 </div>
             )}
 
+            {readOnly && people}
+
             {part.notes && (
                 <div className="border-t theme-border pt-4 flex flex-col gap-2">
                     <h4 className={labelClass}>Notes</h4>
@@ -123,6 +137,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
             )}
 
             {!hideTasks && !board.offline && <PartTasks part={part} board={board} />}
+
+            <PartQuestions part={part} board={board} inputRef={question} />
 
             <div className="border-t theme-border pt-3 flex flex-col gap-2">
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs theme-subtext-color">

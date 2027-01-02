@@ -1,4 +1,3 @@
-import json
 import uuid
 from datetime import date
 
@@ -10,6 +9,7 @@ from core import push_notify
 from core.permissions import can, get_permissions_for_role, has_task_authority, role_requires_approval, task_buckets
 from core.security import require_access
 from .parts import row_to_part
+from .people import decode_contributors, picture_for
 
 router = APIRouter()
 
@@ -102,7 +102,7 @@ def _is_on_task(user: dict, task) -> bool:
     """True if `user` is `task`'s assignee or one of its contributors."""
     if task["assignee_id"] == user["sub"]:
         return True
-    return any(c["id"] == user["sub"] for c in _decode_contributors(task["contributors"]))
+    return any(c["id"] == user["sub"] for c in decode_contributors(task["contributors"]))
 
 
 def _part_link_error(error: db.PartLinkError) -> HTTPException:
@@ -129,18 +129,6 @@ async def _normalize_area(raw: str | None, task_id: str | None = None) -> str:
     on case alone."""
     area = (raw or "").strip() or "General"
     return await db.find_task_area(area, task_id) or area
-
-
-def _decode_contributors(value) -> list[dict]:
-    """Normalize the joined `contributors` column into a list of dicts.
-
-    asyncpg hands the `json_agg(...)` column back as a string; FakeStore (and
-    any row already shaped in Python) hands back a list directly -- accept
-    either so callers don't need to care which store produced the row.
-    """
-    if isinstance(value, str):
-        value = json.loads(value)
-    return value or []
 
 
 @router.get("")
@@ -342,7 +330,7 @@ async def update_task(task_id: str, body: TaskUpdate, user: dict = Depends(requi
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     elif new_assignee_id is not None:
         # The new assignee shouldn't also be listed as a contributor.
-        contributor_ids = {c["id"] for c in _decode_contributors(existing["contributors"])}
+        contributor_ids = {c["id"] for c in decode_contributors(existing["contributors"])}
         if new_assignee_id in contributor_ids:
             row = await db.remove_contributor(task_id, new_assignee_id)
             if row is None:
@@ -400,7 +388,7 @@ async def add_contributor(task_id: str, body: ContributorAdd | None = None, user
         detail = "You are already the assignee" if target == user["sub"] else "That person is already the assignee"
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
-    already_contributor = any(c["id"] == target for c in _decode_contributors(existing["contributors"]))
+    already_contributor = any(c["id"] == target for c in decode_contributors(existing["contributors"]))
     row = await db.add_contributor(task_id, target)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
@@ -534,7 +522,7 @@ async def list_task_parts(task_id: uuid.UUID, user: dict = Depends(require_task_
     """The task's parts, oldest link first. Archived parts are left out."""
     if await db.get_task(str(task_id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    return [row_to_part(r) for r in await db.list_task_parts(str(task_id))]
+    return [row_to_part(r, user) for r in await db.list_task_parts(str(task_id))]
 
 
 @router.post("/{task_id}/parts")
@@ -550,7 +538,7 @@ async def add_task_parts(task_id: uuid.UUID, body: TaskPartsAdd, user: dict = De
         raise _part_link_error(e)
     if not linked:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    return [row_to_part(r) for r in await db.list_task_parts(str(task_id))]
+    return [row_to_part(r, user) for r in await db.list_task_parts(str(task_id))]
 
 
 @router.delete("/{task_id}/parts/{part_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -559,17 +547,6 @@ async def remove_task_part(task_id: uuid.UUID, part_id: uuid.UUID, user: dict = 
     if await db.get_task(str(task_id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     await db.unlink_task_part(str(task_id), part_id)
-
-
-def _picture_for(viewer: dict, person_id: str | None, picture: str | None) -> str | None:
-    """A person's photo as `viewer` should see it.
-
-    The task queries already blank the photo of anyone who hid it from others
-    (`users.hide_picture`); the viewer still sees their own, from their claims.
-    """
-    if person_id is not None and person_id == viewer.get("sub"):
-        return viewer.get("picture")
-    return picture
 
 
 def _row_to_task(r, viewer: dict) -> dict:
@@ -584,10 +561,10 @@ def _row_to_task(r, viewer: dict) -> dict:
         "status": d["status"],
         "assignee_id": d["assignee_id"],
         "assignee_name": d.get("assignee_name"),
-        "assignee_picture": _picture_for(viewer, d["assignee_id"], d.get("assignee_picture")),
+        "assignee_picture": picture_for(viewer, d["assignee_id"], d.get("assignee_picture")),
         "contributors": [
-            {"id": c["id"], "display_name": c["display_name"], "picture": _picture_for(viewer, c["id"], c.get("picture"))}
-            for c in _decode_contributors(d.get("contributors"))
+            {"id": c["id"], "display_name": c["display_name"], "picture": picture_for(viewer, c["id"], c.get("picture"))}
+            for c in decode_contributors(d.get("contributors"))
         ],
         "note_count": d.get("note_count") or 0,
         "part_count": d.get("part_count") or 0,
@@ -614,7 +591,7 @@ def _row_to_note(r, viewer: dict) -> dict:
         "task_id": str(d["task_id"]),
         "author_id": d["author_id"],
         "author_name": d.get("author_name"),
-        "author_picture": _picture_for(viewer, d["author_id"], d.get("author_picture")),
+        "author_picture": picture_for(viewer, d["author_id"], d.get("author_picture")),
         "body": d["body"],
         "created_at": d["created_at"].isoformat(),
     }

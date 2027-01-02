@@ -119,7 +119,11 @@ class PartsStore(FakeStore):
 
     async def create_part(self, fields, created_by):
         self._check_number(None, {**fields, "archived_at": None})
-        return self._joined_part(self.parts[self.add_part(**fields, created_by=created_by)])
+        part_id = self.add_part(**fields, created_by=created_by, designer_id=created_by)
+        return self._joined_part(self.parts[part_id])
+
+    async def list_part_handoffs(self, part_id):
+        return []
 
     async def update_part(self, part_id, fields):
         p = self.parts.get(str(part_id))
@@ -131,7 +135,7 @@ class PartsStore(FakeStore):
         p.update(fields)
         return self._joined_part(p)
 
-    async def progress_part(self, part_id, expected_stage, stage, qty_made):
+    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
@@ -210,7 +214,7 @@ def store(monkeypatch):
         "get_task", "find_task_area", "create_task", "update_task", "get_user", "get_comp_event",
         "list_parts", "get_part", "list_part_tasks", "find_part_subsystem", "create_part", "update_part",
         "progress_part", "set_part_archived", "list_task_parts", "link_task_parts", "unlink_task_part",
-        "list_part_files",
+        "list_part_files", "list_part_handoffs",
     ):
         monkeypatch.setattr(db, name, getattr(fake, name))
     monkeypatch.setattr(push_notify, "queue_push_later", lambda *a, **k: fake.pushes.append(a))

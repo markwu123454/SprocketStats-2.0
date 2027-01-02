@@ -12,7 +12,7 @@ import type { TaskBoard } from "@/lib/useTaskBoard"
 const mocks = vi.hoisted(() => ({
     perms: {} as Record<string, Record<string, boolean>>, offline: false,
     fetchParts: vi.fn(), fetchPart: vi.fn(), createPart: vi.fn(), progressPart: vi.fn(),
-    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(),
+    fetchTaskParts: vi.fn(), linkTaskParts: vi.fn(), unlinkTaskPart: vi.fn(), handOffPart: vi.fn(), fetchPartNotes: vi.fn(async () => []),
     createTask: vi.fn(), updateTask: vi.fn(), fetchNotes: vi.fn(), confirmDialog: vi.fn(),
 }))
 vi.mock("@/contexts/authContext", () => ({
@@ -25,6 +25,7 @@ vi.mock("@/lib/partsApi", async original => ({
     ...await original<typeof import("@/lib/partsApi")>(),
     fetchParts: mocks.fetchParts, fetchPart: mocks.fetchPart, createPart: mocks.createPart, progressPart: mocks.progressPart,
     fetchTaskParts: mocks.fetchTaskParts, linkTaskParts: mocks.linkTaskParts, unlinkTaskPart: mocks.unlinkTaskPart,
+    handOffPart: mocks.handOffPart, fetchPartNotes: mocks.fetchPartNotes,
 }))
 vi.mock("@/lib/tasksApi", async original => ({
     ...await original<typeof import("@/lib/tasksApi")>(),
@@ -48,6 +49,7 @@ const task = (over: Partial<Task> = {}): Task => ({
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: null, name: "Gearbox plate", season: 2027, subsystem: "General", material: null, process: null,
     notes: null, qty_needed: 1, qty_made: 0, stage: "design", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 1, drawing: null,
+    designer_id: null, designer_name: null, designer_picture: null, maker_id: null, maker_name: null, maker_picture: null, contributors: [], note_count: 0,
     archived_at: null, created_at: "2026-03-01T00:00:00+00:00", updated_at: "2026-03-01T00:00:00+00:00",
     ...over,
 })
@@ -266,6 +268,35 @@ describe("the next step on a task's row", () => {
         // The same tap again must not do it all over.
         await click("Mark made, Gearbox plate")
         expect(parts[0].stage).toBe("making")
+    })
+
+    it("takes the name off again when undoing a start put it there", async () => {
+        mocks.perms = MAKER
+        parts = [part({ stage: "ready" })]
+        await detail()
+        const save = mocks.progressPart.getMockImplementation()!
+        // The server makes whoever starts a part its maker.
+        mocks.progressPart.mockImplementationOnce(async (...args) => {
+            await save(...args)
+            return parts[0] = { ...parts[0], maker_id: "u1", maker_name: "Test" }
+        })
+        mocks.handOffPart.mockImplementation(async () => parts[0] = { ...parts[0], maker_id: null, maker_name: null })
+        await click("Start making, Gearbox plate")
+        await later(700)
+        await click("Undo, Gearbox plate")
+        expect(mocks.handOffPart).toHaveBeenCalledWith("p1", "maker", null, "u1")
+        expect(parts[0]).toMatchObject({ stage: "ready", maker_id: null })
+    })
+
+    it("leaves the maker alone when undoing a start on a part someone already had", async () => {
+        mocks.perms = MAKER
+        parts = [part({ stage: "ready", maker_id: "u3", maker_name: "Leo Park" })]
+        await detail()
+        await click("Start making, Gearbox plate")
+        await later(700)
+        await click("Undo, Gearbox plate")
+        expect(parts[0].stage).toBe("ready")
+        expect(mocks.handOffPart).not.toHaveBeenCalled()
     })
 
     it("undoes a ready part without asking for the count, which CAD may not set", async () => {
@@ -709,7 +740,11 @@ describe("rows under a sort or filter", () => {
 })
 
 describe("a part's details", () => {
-    beforeEach(async () => { linked = ["p1"]; mocks.perms = MAKER })
+    beforeEach(async () => {
+        linked = ["p1"]
+        mocks.perms = MAKER
+        mocks.fetchPart.mockImplementation(async () => ({ ...parts[0], tasks: [], files: [], handoffs: [] }))
+    })
     const openPart = async () => { await detail(); await act(async () => document.querySelector<HTMLButtonElement>("li[data-part-id] button")!.click()) }
 
     it("sends the stage with the count in one request from + and -", async () => {

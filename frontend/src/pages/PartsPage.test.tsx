@@ -31,7 +31,7 @@ import PartsPage from "./PartsPage"
 
 const part = (over: Partial<Part> = {}): Part => ({
     id: "p1", part_number: "3473-27-101", name: "Gearbox plate", season: 2027, subsystem: "Drivetrain", material: "6061", process: "mill",
-    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
+    notes: null, qty_needed: 4, qty_made: 1, stage: "making", source: "manual", designer_id: null, designer_name: null, designer_picture: null, maker_id: null, maker_name: null, maker_picture: null, contributors: [], note_count: 0, created_by: "u1", created_by_name: "Maya", task_count: 0, drawing: null,
     archived_at: null, created_at: "2026-10-03T12:00:00Z", updated_at: "2026-10-03T12:00:00Z", ...over,
 })
 const plate = part()
@@ -213,9 +213,11 @@ describe("the open part", () => {
         expect(panel()!.textContent).toContain("Spacer")
         await click("Close part details")
         expect(search).toBe("")
+        // A listed part shows without waiting to be fetched.
+        mocks.fetchPart.mockReturnValue(new Promise(() => undefined))
         await openRow("Gearbox plate")
         expect(search).toBe("?part=p1")
-        expect(mocks.fetchPart).not.toHaveBeenCalled()
+        expect(panel()!.textContent).toContain("Gearbox plate")
     })
 
     it("fetches a part that isn't in the list", async () => {

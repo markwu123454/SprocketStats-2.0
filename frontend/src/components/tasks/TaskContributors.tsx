@@ -7,7 +7,7 @@ import { compactButtonClass, focusRing, typeH2 } from "@/lib/uiClasses"
 const detailLabelClass = `${typeH2} theme-subtext-color`
 
 export interface ContributorsSectionProps {
-    task: Task
+    task: Pick<Task, "assignee_id" | "contributors" | "status">
     canAssign: boolean
     readOnly: boolean
     currentUserId: string

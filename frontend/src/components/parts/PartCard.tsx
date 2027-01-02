@@ -1,10 +1,28 @@
 import type { ReactNode } from "react"
 import OpenDrawing from "@/components/parts/OpenDrawing"
+import TaskAvatar from "@/components/tasks/TaskAvatar"
 import { STAGE_LABEL, madeCount, partLine, type Part, type PartStage } from "@/lib/partsApi"
 import { focusRing, typeBadge } from "@/lib/uiClasses"
 
 export function StageBadge({ stage }: { stage: PartStage }) {
     return <span className={`rounded-full border theme-border theme-bg px-2 py-0.5 whitespace-nowrap theme-text ${typeBadge}`}>{STAGE_LABEL[stage]}</span>
+}
+
+/** Who's making a row's part, once someone is, and how many are made. */
+export function MakerAndCount({ part }: { part: Part }) {
+    const count = madeCount(part)
+    if (!part.maker_id && !count) return null
+    return (
+        <span className="flex items-center gap-1.5 min-h-5">
+            {part.maker_id && (
+                <span className="flex" title={`Made by ${part.maker_name}`}>
+                    <span aria-hidden="true" className="flex"><TaskAvatar name={part.maker_name} picture={part.maker_picture} /></span>
+                    <span className="sr-only">Made by {part.maker_name}</span>
+                </span>
+            )}
+            {count && <span className="text-xs theme-subtext-color whitespace-nowrap">{count}</span>}
+        </span>
+    )
 }
 
 /** One part as a row of the list; the whole row opens its details. */
@@ -19,7 +37,6 @@ export default function PartCard({ part, selected, onOpen, step, steps = false }
     steps?: boolean
 }) {
     const line = partLine(part)
-    const count = madeCount(part)
     return (
         <li data-part-id={part.id} className="flex items-center" style={{ background: selected ? "var(--ag-grid-selected-bg)" : undefined, opacity: part.archived_at ? 0.7 : 1 }}>
             {/* The step lies over the row's button, not inside it. */}
@@ -31,9 +48,9 @@ export default function PartCard({ part, selected, onOpen, step, steps = false }
                         <span className="text-sm font-semibold leading-snug line-clamp-2 break-words theme-h1-color">{part.name}</span>
                         {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
                     </span>
-                    <span className={`flex shrink-0 sm:flex-col sm:items-end sm:justify-center gap-x-3 ${steps ? "flex-col items-start justify-center gap-y-0.5 min-h-11" : "flex-wrap items-center gap-y-1"}`}>
+                    <span className={`flex shrink-0 sm:flex-col sm:items-end sm:justify-center gap-x-3 ${steps ? "flex-col items-start justify-center gap-y-1 min-h-[3.125rem]" : "flex-wrap items-center gap-y-1"}`}>
                         <StageBadge stage={part.stage} />
-                        {count && <span className="text-xs theme-subtext-color whitespace-nowrap">{count}</span>}
+                        <MakerAndCount part={part} />
                     </span>
                 </button>
                 {steps && <div className="absolute right-3 bottom-3 h-11 flex items-center sm:static sm:w-32 sm:justify-end sm:mr-3 sm:shrink-0">{step}</div>}

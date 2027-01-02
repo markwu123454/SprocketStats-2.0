@@ -3,12 +3,12 @@ import { Plus, Unlink } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
 import OpenDrawing from "@/components/parts/OpenDrawing"
-import { StageBadge } from "@/components/parts/PartCard"
+import { MakerAndCount, StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartSearch from "@/components/parts/PartSearch"
 import StepButton from "@/components/parts/StepButton"
 import type { OnboardedUser } from "@/contexts/authContext"
-import { createPart, fetchTaskParts, isPartDone, linkTaskParts, madeCount, partLine, progressPart, unlinkTaskPart, type Part } from "@/lib/partsApi"
+import { createPart, fetchTaskParts, isPartDone, linkTaskParts, partLine, progressPart, unlinkTaskPart, type Part } from "@/lib/partsApi"
 import { subsystemFrom } from "@/lib/partSubsystem"
 import { can } from "@/lib/permissions"
 import { confirmReview } from "@/lib/reviewGuard"
@@ -221,7 +221,6 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                 <ul className="divide-y divide-[var(--theme-border)]">
                     {shown.map((p, i) => {
                         const line = partLine(p)
-                        const progress = madeCount(p)
                         return (
                             <li key={p.id} data-part-id={p.id} className="relative flex items-start gap-1">
                                 <button type="button" onClick={() => setOpenId(p.id)}
@@ -232,9 +231,9 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                                         {line && <span className="text-xs theme-subtext-color break-words">{line}</span>}
                                     </span>
                                     {/* The count beside the badge, under it where the step leaves no room. */}
-                                    <span className={`flex flex-wrap items-center gap-x-2 ${steps.any ? `content-center gap-y-0.5 min-h-11 ${canLink ? "pr-24" : "pr-32"}` : "gap-y-1"}`}>
+                                    <span className={`flex flex-wrap items-center gap-x-2 ${steps.any ? `content-center gap-y-1 min-h-[3.125rem] ${canLink ? "pr-24" : "pr-32"}` : "gap-y-1"}`}>
                                         <StageBadge stage={p.stage} />
-                                        {progress && <span className="text-xs theme-subtext-color whitespace-nowrap">{progress}</span>}
+                                        <MakerAndCount part={p} />
                                     </span>
                                 </button>
                                 <OpenDrawing part={p} />

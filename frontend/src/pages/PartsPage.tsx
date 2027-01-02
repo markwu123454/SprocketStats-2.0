@@ -13,9 +13,10 @@ import PartCard from "@/components/parts/PartCard"
 import PartDetail, { PartSheet } from "@/components/parts/PartDetail"
 import PartFormSheet from "@/components/parts/PartFormSheet"
 import StepButton from "@/components/parts/StepButton"
+import { useOnboardedUser } from "@/contexts/authContext"
 import { usePageHeader } from "@/contexts/pageHeaderContext"
 import {
-    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts,
+    NO_FILTERS, PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, filterParts, isMyPart,
     type Part, type PartFilters,
 } from "@/lib/partsApi"
 import { useBatchUpload } from "@/lib/useBatchUpload"
@@ -31,6 +32,7 @@ const CONTROL = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-
 const GONE = "That part doesn't exist any more."
 const LOAD_FAILED = "Couldn't load that part."
 const SORT_KEY = "parts-sort"
+const VIEWS = [{ key: "mine", label: "Mine" }, { key: "all", label: "All" }] as const
 
 const STAGE_OPTIONS = [{ value: "", label: "All stages" }, ...STAGES.map(s => ({ value: s, label: STAGE_LABEL[s] }))]
 const PROCESS_OPTIONS = [
@@ -46,6 +48,7 @@ const PROCESS_OPTIONS = [
  */
 export default function PartsPage() {
     usePageHeader("Parts")
+    const user = useOnboardedUser()
     const board = usePartBoard()
     const steps = useStepUndo(board)
     const list = useRef<HTMLDivElement>(null)
@@ -65,6 +68,7 @@ export default function PartsPage() {
         localStorage.setItem(SORT_KEY, value)
     }
     const [filtersOpen, setFiltersOpen] = useState(false)
+    const [view, setView] = useState<"mine" | "all">("all")
     const [wantArchived, setWantArchived] = useState(false)
     const showArchived = wantArchived && board.canRelease
     const [editingId, setEditingId] = useState<string | null>(null)
@@ -81,6 +85,8 @@ export default function PartsPage() {
         const next = new URLSearchParams(prev)
         if (id) next.set("part", id)
         else next.delete("part")
+        // Only a push's own link goes straight to the questions.
+        next.delete("questions")
         return next
     }, { replace: true, state: location.state })
     const setOpenIdRef = useRef(setOpenId)
@@ -138,8 +144,10 @@ export default function PartsPage() {
         ...filters,
         subsystem: subsystems.includes(filters.subsystem) ? filters.subsystem : "",
     }
+    const mine = all.filter(p => isMyPart(p, user.id))
+    const viewCounts = { mine: mine.length, all: all.length }
     // A part just moved on a row stays where it was until its Undo goes.
-    const visible = filterParts(all.map(steps.placed), active)
+    const visible = filterParts((view === "mine" ? mine : all).map(steps.placed), active)
     const byId = new Map(all.map(p => [p.id, p]))
     const groups = groupParts(visible, sort)
     // Stage counts only where it's behind the button: on web it has its own control.
@@ -161,6 +169,23 @@ export default function PartsPage() {
     return (
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 pb-28 flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2 md:gap-3">
+                <div role="radiogroup" aria-label="Show" className="flex gap-1 p-1 rounded-xl border theme-border w-full md:w-auto" style={{ background: "var(--theme-button-bg)" }}>
+                    {VIEWS.map(v => {
+                        const on = view === v.key
+                        return (
+                            <button key={v.key} type="button" role="radio" aria-checked={on} onClick={() => setView(v.key)}
+                                className={`flex-1 md:flex-none min-h-11 md:min-h-9 relative before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] px-4 rounded-lg text-sm font-semibold whitespace-nowrap cursor-pointer ${focusRing}`}
+                                style={{
+                                    background: on ? "var(--theme-bg)" : "transparent",
+                                    color: on ? "var(--theme-text-contrast)" : "var(--theme-subtext-color)",
+                                    boxShadow: on ? "0 0 0 1px var(--theme-border)" : "none",
+                                }}>
+                                {v.label} <span className="font-normal opacity-80">{viewCounts[v.key]}</span>
+                            </button>
+                        )
+                    })}
+                </div>
+
                 <label className={`${CONTROL} flex-1 min-w-40 md:max-w-xs flex items-center gap-2 focus-within:ring-2 focus-within:ring-[var(--theme-text-contrast)]`}>
                     <Search size={16} className="shrink-0 theme-subtext-color" aria-hidden="true" />
                     <input type="search" value={filters.query} onChange={e => set({ query: e.target.value })} placeholder="Search parts" aria-label="Search parts"
@@ -257,8 +282,10 @@ export default function PartsPage() {
                         <div className="rounded-xl border theme-border theme-bg">
                             {filtering ? (
                                 <EmptyState variant="screen" title="No parts match" action={<Button variant="outlined" onClick={clearAll}>Clear filters</Button>} />
+                            ) : view === "mine" && all.length > 0 ? (
+                                <EmptyState variant="screen" title="None of these are yours" action={<Button variant="outlined" onClick={() => setView("all")}>Show all parts</Button>} />
                             ) : showArchived ? (
-                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={clearAll}>Show all parts</Button>} />
+                                <EmptyState variant="screen" title="No archived parts" action={<Button variant="outlined" onClick={() => { clearAll(); setView("all") }}>Show all parts</Button>} />
                             ) : (
                                 <EmptyState variant="screen" title="No parts yet" action={board.canEdit && <Button variant="outlined" onClick={() => setCreating(true)}>New part</Button>} />
                             )}

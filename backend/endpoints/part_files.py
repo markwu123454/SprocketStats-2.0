@@ -181,7 +181,7 @@ async def confirm_upload(file_id: uuid.UUID, user: dict = Depends(require_part_e
     if file is None:
         raise _missing("File")
     if file["confirmed_at"] is not None:
-        return await part_detail(file["part_id"])
+        return await part_detail(file["part_id"], user)
     if file["part_archived_at"] is not None:
         raise _conflict(db.PartArchivedError())
 
@@ -207,7 +207,7 @@ async def confirm_upload(file_id: uuid.UUID, user: dict = Depends(require_part_e
         raise _conflict(e)
     if part_id is None:
         raise _missing("File")
-    return await part_detail(part_id)
+    return await part_detail(part_id, user)
 
 
 @router.post("/files/{file_id}/main")
@@ -219,7 +219,7 @@ async def make_main(file_id: uuid.UUID, user: dict = Depends(require_part_edit))
         raise _conflict(e)
     if part_id is None:
         raise _missing("File")
-    return await part_detail(part_id)
+    return await part_detail(part_id, user)
 
 
 @router.get("/files/{file_id}/download")
