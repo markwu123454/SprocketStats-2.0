@@ -147,6 +147,56 @@ _PART_PROBLEMS_DDL = """
     ALTER TABLE part_notes ADD COLUMN IF NOT EXISTS resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL;
 """
 
+# Shared by init_db and migration 27 (idempotent). Computers paired with the
+# CAD add-in. Codes, secrets and tokens are stored as SHA-256 hashes only. A
+# pairing lasts ten minutes; a submission's id is chosen by the add-in, so a
+# retry finds the first attempt. `cad_code_attempts` counts wrong codes, in the
+# database because there is more than one server process.
+_CAD_DDL = """
+    CREATE TABLE IF NOT EXISTS cad_devices (
+        id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name         TEXT        NOT NULL,
+        token_hash   TEXT        NOT NULL UNIQUE,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        last_used_at TIMESTAMPTZ,
+        revoked_at   TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS cad_devices_user_id_idx ON cad_devices (user_id);
+    CREATE TABLE IF NOT EXISTS cad_pairings (
+        id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_code_hash TEXT        NOT NULL UNIQUE,
+        poll_hash      TEXT        NOT NULL UNIQUE,
+        device_name    TEXT        NOT NULL,
+        address_hash   TEXT        NOT NULL,
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+        expires_at     TIMESTAMPTZ NOT NULL,
+        approved_by    TEXT        REFERENCES users(id) ON DELETE CASCADE,
+        approved_at    TIMESTAMPTZ,
+        claimed_at     TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS cad_code_attempts (
+        id         BIGSERIAL   PRIMARY KEY,
+        user_id    TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS cad_code_attempts_user_idx ON cad_code_attempts (user_id, created_at);
+    CREATE TABLE IF NOT EXISTS cad_submissions (
+        id           UUID        PRIMARY KEY,
+        device_id    UUID        NOT NULL REFERENCES cad_devices(id) ON DELETE CASCADE,
+        payload_hash TEXT        NOT NULL,
+        part_id      UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        created_part BOOLEAN     NOT NULL,
+        fingerprint  TEXT        NOT NULL,
+        details      JSONB       NOT NULL,
+        files        JSONB       NOT NULL,
+        result       JSONB,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+        completed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS cad_submissions_part_id_idx ON cad_submissions (part_id, completed_at);
+"""
+
 # Run once by migration 24: tasks linked before the column existed show their parts.
 _USES_PARTS_BACKFILL = """
     UPDATE tasks SET uses_parts = true
@@ -660,6 +710,7 @@ async def init_db():
                 await conn.execute(_PART_PEOPLE_DDL)
                 await conn.execute(_INVENTORY_DDL)
                 await conn.execute(_PART_PROBLEMS_DDL)
+                await conn.execute(_CAD_DDL)
         except Exception as e:
             logger.error("Failed to initialize schema: %s", e)
             raise HTTPException(status_code=500, detail=f"Failed to initialize schema: {e}")
@@ -1240,6 +1291,11 @@ async def _migration_0026_part_problems(conn) -> None:
     await conn.execute(_PART_PROBLEMS_DDL)
 
 
+async def _migration_0027_cad(conn) -> None:
+    """The CAD add-in's paired computers and what they send."""
+    await conn.execute(_CAD_DDL)
+
+
 # Append-only: never edit or renumber a migration that has shipped. Each must
 # be idempotent against init_db's current schema, because a fresh database
 # gets that schema first and then runs every migration.
@@ -1270,6 +1326,7 @@ _MIGRATIONS = [
     (24, _migration_0024_task_uses_parts),
     (25, _migration_0025_inventory),
     (26, _migration_0026_part_problems),
+    (27, _migration_0027_cad),
 ]
 
 

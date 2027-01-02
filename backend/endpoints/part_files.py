@@ -121,6 +121,46 @@ def _header_matches(kind: str, data: bytes) -> bool:
     return lines[at:at + 2] == [b"0", b"SECTION"]
 
 
+async def upload_url(key: str, kind: str, size: int) -> tuple[str, dict]:
+    """Where to PUT one file, and the headers to send with it."""
+    content_type = _CONTENT_TYPES[kind]
+    url = await _stored(storage.presign_upload(key, content_type, size))
+    # Content-Length is signed too, but the browser sets that itself.
+    return url, {"Content-Type": content_type, "If-None-Match": "*"}
+
+
+def kind_of(filename: str) -> str:
+    kind = next((kind for ext, kind in _KINDS.items() if filename.lower().endswith(ext)), None)
+    if kind is None:
+        raise _bad("Only PDF, DXF and STEP files can be uploaded")
+    return kind
+
+
+def check_size(size_bytes: int) -> None:
+    if not 1 <= size_bytes <= MAX_FILE_BYTES:
+        raise _bad("Files must be between 1 byte and 50 MB")
+
+
+async def upload_problem(file_key: str, kind: str, expected_size: int) -> str | None:
+    """Why what was uploaded can't be accepted, or None if it can. A 409 if it
+    hasn't arrived. The upload URL isn't trusted to have enforced anything."""
+    size = await _stored(storage.head(file_key))
+    if size is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NOT_FINISHED)
+    if size == 0:
+        return "That file is empty"
+    if size > MAX_FILE_BYTES:
+        return "That file is over the 50 MB limit"
+    if size != expected_size:
+        return "The upload doesn't match the file you chose. Upload it again"
+    data = await _stored(storage.read_start(file_key, _HEADER_BYTES))
+    if data is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NOT_FINISHED)
+    if not _header_matches(kind, data):
+        return f"That doesn't look like a {kind.upper()} file"
+    return None
+
+
 async def _new_main(result, user: dict) -> dict:
     """Answer a change of main file, warning the shop if it should."""
     if result is None:
@@ -142,19 +182,15 @@ async def create_upload(part_id: uuid.UUID, body: FileCreate, user: dict = Depen
     """Reserve a file on a part and return where to PUT its bytes."""
     _require_storage()
     filename = _clean_filename(body.filename)
-    kind = next((kind for ext, kind in _KINDS.items() if filename.lower().endswith(ext)), None)
-    if kind is None:
-        raise _bad("Only PDF, DXF and STEP files can be uploaded")
-    if not 1 <= body.size_bytes <= MAX_FILE_BYTES:
-        raise _bad("Files must be between 1 byte and 50 MB")
+    kind = kind_of(filename)
+    check_size(body.size_bytes)
 
     file_id = uuid.uuid4()
     # Generated, never from the filename.
     key = f"parts/{part_id}/{file_id}"
-    content_type = _CONTENT_TYPES[kind]
     # Before the row: if signing fails the client never learns the file's id,
     # so a row left behind would hold one of the part's places.
-    url = await _stored(storage.presign_upload(key, content_type, body.size_bytes))
+    url, headers = await upload_url(key, kind, body.size_bytes)
     try:
         stale = await db.add_part_file(
             part_id, file_id, kind, key, filename, body.size_bytes, user["sub"], MAX_FILES_PER_PART,
@@ -167,8 +203,7 @@ async def create_upload(part_id: uuid.UUID, body: FileCreate, user: dict = Depen
     return {
         "file_id": str(file_id),
         "upload_url": url,
-        # Content-Length is signed too, but the browser sets that itself.
-        "headers": {"Content-Type": content_type, "If-None-Match": "*"},
+        "headers": headers,
         "expires_in": storage.UPLOAD_EXPIRES,
     }
 
@@ -195,21 +230,9 @@ async def confirm_upload(file_id: uuid.UUID, user: dict = Depends(require_part_e
     if file["part_archived_at"] is not None:
         raise _conflict(db.PartArchivedError())
 
-    # The upload URL isn't trusted to have enforced anything.
-    size = await _stored(storage.head(file["storage_key"]))
-    if size is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NOT_FINISHED)
-    if size == 0:
-        raise await _reject_upload(file, "That file is empty")
-    if size > MAX_FILE_BYTES:
-        raise await _reject_upload(file, "That file is over the 50 MB limit")
-    if size != file["size_bytes"]:
-        raise await _reject_upload(file, "The upload doesn't match the file you chose. Upload it again")
-    data = await _stored(storage.read_start(file["storage_key"], _HEADER_BYTES))
-    if data is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_NOT_FINISHED)
-    if not _header_matches(file["kind"], data):
-        raise await _reject_upload(file, f"That doesn't look like a {file['kind'].upper()} file")
+    problem = await upload_problem(file["storage_key"], file["kind"], file["size_bytes"])
+    if problem:
+        raise await _reject_upload(file, problem)
 
     try:
         result = await db.confirm_part_file(file_id, user["sub"])

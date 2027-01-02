@@ -5,12 +5,14 @@ import { LogOut, Mail, ShieldCheck, Palette, Navigation, Bell, ListChecks, Calen
 import { useEffect, useRef, useState } from "react"
 import { useTheme } from "@/contexts/themeContext"
 import Avatar from "@/components/Avatar.tsx"
+import { ConnectPrompt, DeviceList } from "@/components/settings/SolidWorks"
 import Button from "@/components/ui/Button"
 import Toggle from "@/components/ui/Toggle"
 import {
     BACKGROUND_MAX_DIM, getBackgroundDim, isCustomBackgroundEnabled,
     resetCustomBackground, setBackgroundDim, setCustomBackground,
 } from "@/lib/customBackground"
+import { useCadLink } from "@/lib/useCadLink"
 import { useDiscardGuard } from "@/lib/useDiscardGuard"
 import { fieldErrorClass, focusRing, helperClass, inputClass, typeH2 } from "@/lib/uiClasses"
 import {
@@ -38,6 +40,7 @@ function getNavTextPref(): boolean {
 
 export default function SettingPage() {
     usePageHeader("Settings")
+    const cadLink = useCadLink()
     const { logout, refreshUser, offline } = useAuth()
     const user = useOnboardedUser()
     const [editingName, setEditingName] = useState(false)
@@ -188,6 +191,15 @@ export default function SettingPage() {
 
     return (
         <div className="max-w-lg mx-auto px-4 py-8 flex flex-col gap-8">
+            {cadLink.code && (
+                <ConnectPrompt
+                    key={cadLink.code}
+                    code={cadLink.code}
+                    onDone={cadLink.dismiss}
+                    onConnected={cadLink.connected}
+                />
+            )}
+
             {/* Account Section */}
             <section className="rounded-xl border theme-border theme-bg overflow-hidden divide-y divide-[var(--theme-border)]">
                 <h2 className={`${typeH2} theme-subtext-color px-4 py-3`}>Account</h2>
@@ -450,6 +462,8 @@ export default function SettingPage() {
                     </p>
                 )}
             </section>
+
+            <DeviceList connections={cadLink.connections}/>
         </div>
     )
 }
