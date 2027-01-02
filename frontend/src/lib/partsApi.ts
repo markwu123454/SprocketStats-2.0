@@ -3,7 +3,7 @@
 import { apiFetch, type TaskStatus } from "@/lib/tasksApi"
 
 export type PartStage = "design" | "ready" | "making" | "made" | "installed"
-export type PartProcess = "cnc_router" | "mill" | "lathe" | "laser" | "print_3d" | "sheet_metal" | "manual" | "other"
+export type PartProcess = "cnc_router" | "mill" | "lathe" | "laser" | "print_3d" | "manual" | "other"
 
 /** The order a part moves through. */
 export const STAGES: PartStage[] = ["design", "ready", "making", "made", "installed"]
@@ -20,7 +20,6 @@ export const PROCESS_LABEL: Record<PartProcess, string> = {
     lathe: "Lathe",
     laser: "Laser",
     print_3d: "3D print",
-    sheet_metal: "Sheet metal",
     manual: "Hand tools",
     other: "Other",
 }

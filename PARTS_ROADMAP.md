@@ -114,7 +114,7 @@ The `/tasks/...` routes go in `endpoints/tasks.py`, where the authorization help
 **Rules**
 - `season` defaults to the current year in `TEAM_TIMEZONE`, or next year from September on.
 - `subsystem` adopts existing spelling regardless of case, as `_normalize_area` does.
-- `process` is one of `cnc_router`, `mill`, `lathe`, `laser`, `print_3d`, `sheet_metal`, `manual`, `other`, or null. Validate in Python, with no DB CHECK.
+- `process` is one of `cnc_router`, `mill`, `lathe`, `laser`, `print_3d`, `manual`, `other`, or null. Validate in Python, with no DB CHECK.
 - A duplicate part number returns 409 on create, edit and restore. Catch the unique violation; don't rely on checking first.
 - Moving into or out of `design` needs `parts.edit`: anyone who edits parts marks them ready. Reaching or leaving any stage past `ready`, and `qty_made`, need `parts.make`.
 - The progress update includes `WHERE stage = expected_stage`. No match on an existing part returns 409.
@@ -351,7 +351,7 @@ C#, in two projects:
 1. Pairing. Protect the saved token with Windows DPAPI for the current user.
 2. After a print: **Send** or **Just printing**, filled in from custom properties. Ask only for what's missing.
 3. Export and send the PDF, then add STEP.
-4. Add DXF: sheet metal flat patterns first, then a face the user picks.
+4. Add DXF of a flat face the user picks, for the router and laser. The team has no sheet metal tools, so there are no bends or flat patterns.
 5. Keep failed sends on disk and retry with the same `submission_id`. Never block or fail a print.
 6. On `revision_conflict`, ask the user to update the revision and reprint.
 

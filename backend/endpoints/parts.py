@@ -26,7 +26,7 @@ require_part_release = require_access(permissions="parts.release")
 require_part_progress = require_access(permissions=["parts.make", "parts.edit"], permissions_mode="any")
 
 # How a part gets made. Validated here, with no DB CHECK, so adding one needs no migration.
-PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "sheet_metal", "manual", "other")
+PROCESSES = ("cnc_router", "mill", "lathe", "laser", "print_3d", "manual", "other")
 
 Stage = Literal["design", "ready", "making", "made", "installed"]
 
