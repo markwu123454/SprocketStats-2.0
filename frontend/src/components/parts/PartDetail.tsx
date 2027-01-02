@@ -1,37 +1,38 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Link } from "react-router-dom"
+import { useRef, useState, type ReactNode } from "react"
 import { Minus, Pencil, Plus } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Dropdown from "@/components/ui/Dropdown"
 import FormFooter from "@/components/ui/FormFooter"
 import Notice from "@/components/ui/Notice"
 import Sheet from "@/components/ui/Sheet"
-import Skeleton from "@/components/ui/Skeleton"
 import PartFormSheet from "@/components/parts/PartFormSheet"
-import { PROCESS_LABEL, STAGES, STAGE_LABEL, fetchPart, type Part, type PartStage, type PartWithTasks } from "@/lib/partsApi"
-import { STATUS_LABEL } from "@/lib/tasksApi"
-import { MONTHS, type TasksPageState } from "@/lib/taskFormat"
+import PartTasks from "@/components/parts/PartTasks"
+import { PROCESS_LABEL, STAGES, STAGE_LABEL, type Part, type PartStage } from "@/lib/partsApi"
+import { MONTHS } from "@/lib/taskFormat"
 import type { PartBoard } from "@/lib/usePartBoard"
-import { focusRing, typeH2, typeTitle } from "@/lib/uiClasses"
+import { typeH2, typeTitle } from "@/lib/uiClasses"
 
 const labelClass = `${typeH2} theme-subtext-color`
 // A disabled button loses focus, so one waiting on a save only says it is.
 const WAITING = "aria-disabled:opacity-40 aria-disabled:hover:opacity-40 aria-disabled:cursor-not-allowed"
 const DROPDOWN_TRIGGER = "rounded-lg border theme-outline theme-bg theme-text px-3 min-h-11 md:min-h-10 text-sm w-full"
 
-/** The next step from each stage, and which permission takes it. Leaving design is the release. */
-const NEXT: Partial<Record<PartStage, { stage: PartStage; label: string; release?: boolean }>> = {
-    design: { stage: "ready", label: "Mark ready to make", release: true },
+/** The next step from each stage. */
+const NEXT: Partial<Record<PartStage, { stage: PartStage; label: string }>> = {
+    design: { stage: "ready", label: "Mark ready to make" },
     ready: { stage: "making", label: "Start making" },
     making: { stage: "made", label: "Mark made" },
     made: { stage: "installed", label: "Mark installed" },
 }
 
 /** The stages this person may put the part in, its own included; none when they can't move it. */
-function stageChoices(stage: PartStage, canRelease: boolean, canMake: boolean): PartStage[] {
-    if (canRelease) return STAGES
-    if (canMake && stage !== "design") return STAGES.filter(s => s !== "design")
-    return []
+function stageChoices(stage: PartStage, canEdit: boolean, canMake: boolean): PartStage[] {
+    // The server's rule: into or out of design needs edit, and any stage past ready needs make.
+    const choices = STAGES.filter(s => s === stage || (
+        (canEdit || (s !== "design" && stage !== "design")) &&
+        (canMake || [s, stage].every(end => end === "design" || end === "ready"))
+    ))
+    return choices.length > 1 ? choices : []
 }
 
 /**
@@ -49,8 +50,8 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
     const archived = part.archived_at !== null
     const live = !archived
     const next = NEXT[part.stage]
-    const canNext = live && next && (next.release ? board.canRelease : board.canMake)
-    const choices = live ? stageChoices(part.stage, board.canRelease, board.canMake) : []
+    const choices = live ? stageChoices(part.stage, board.canEdit, board.canMake) : []
+    const canNext = next && choices.includes(next.stage)
     const canCount = live && board.canMake && part.stage !== "design"
 
     // The ref refuses a second press before the first has rendered.
@@ -73,7 +74,6 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
         ["Subsystem", part.subsystem === "General" ? null : part.subsystem],
         ["Process", part.process && PROCESS_LABEL[part.process]],
         ["Material", part.material],
-        ["Season", part.season],
     ]
     const added = new Date(part.created_at)
     const count = `${part.qty_made} of ${part.qty_needed} made`
@@ -112,14 +112,16 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                 </div>
             )}
 
-            <div className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-baseline ${readOnly ? "" : "border-t theme-border pt-4"}`}>
-                {rows.map(([label, value]) => (
-                    <div key={label} className="contents">
-                        <span className={labelClass}>{label}</span>
-                        <span className="min-w-0 text-sm theme-text break-words">{value}</span>
-                    </div>
-                ))}
-            </div>
+            {rows.length > 0 && (
+                <div className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 items-baseline ${readOnly ? "" : "border-t theme-border pt-4"}`}>
+                    {rows.map(([label, value]) => (
+                        <div key={label} className="contents">
+                            <span className={labelClass}>{label}</span>
+                            <span className="min-w-0 text-sm theme-text break-words">{value}</span>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             {part.notes && (
                 <div className="border-t theme-border pt-4 flex flex-col gap-2">
@@ -128,7 +130,7 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                 </div>
             )}
 
-            {!hideTasks && !board.offline && part.task_count > 0 && <LinkedTasks partId={part.id} count={part.task_count} />}
+            {!hideTasks && !board.offline && <PartTasks part={part} board={board} />}
 
             <div className="border-t theme-border pt-3 flex flex-col gap-2">
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs theme-subtext-color">
@@ -144,49 +146,6 @@ export default function PartDetail({ part, board, onEdit, hideTasks = false }: {
                     </div>
                 )}
             </div>
-        </div>
-    )
-}
-
-function LinkedTasks({ partId, count }: { partId: string; count: number }) {
-    const [tasks, setTasks] = useState<PartWithTasks["tasks"] | null>(null)
-    const [failed, setFailed] = useState(false)
-    const [attempt, setAttempt] = useState(0)
-
-    useEffect(() => {
-        let current = true
-        setFailed(false)
-        fetchPart(partId).then(
-            p => { if (current) setTasks(p.tasks) },
-            () => { if (current) setFailed(true) },
-        )
-        return () => { current = false }
-    }, [partId, count, attempt])
-
-    if (tasks?.length === 0) return null
-    return (
-        <div className="border-t theme-border pt-4 flex flex-col gap-1">
-            <h4 className={labelClass}>Tasks</h4>
-            {tasks ? (
-                <ul className="divide-y divide-[var(--theme-border)]">
-                    {tasks.map(t => (
-                        <li key={t.id}>
-                            <Link to="/tasks" state={{ taskId: t.id } satisfies TasksPageState}
-                                className={`flex items-center justify-between gap-3 min-h-12 py-2 -mx-2 px-2 rounded-lg hover:bg-(--ag-grid-hover-bg) ${focusRing}`}>
-                                <span className="min-w-0 text-sm theme-text-contrast break-words">{t.title}</span>
-                                <span className="shrink-0 text-xs theme-subtext-color">{STATUS_LABEL[t.status]}</span>
-                            </Link>
-                        </li>
-                    ))}
-                </ul>
-            ) : failed ? (
-                <div className="flex items-center gap-2 text-sm theme-subtext-color">
-                    Couldn't load the tasks.
-                    <Button variant="text" onClick={() => setAttempt(n => n + 1)}>Try again</Button>
-                </div>
-            ) : (
-                <div role="status" aria-label="Loading tasks"><Skeleton className="h-10 w-full" /></div>
-            )}
         </div>
     )
 }

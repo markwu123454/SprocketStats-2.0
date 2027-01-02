@@ -53,7 +53,6 @@ export interface PartWithTasks extends Part {
 export interface CreatePartInput {
     name: string
     part_number?: string | null
-    season?: number
     subsystem?: string | null
     material?: string | null
     process?: PartProcess | null
@@ -75,10 +74,9 @@ export interface PartFilters {
     /** "none" = parts with no process. */
     process: PartProcess | "none" | ""
     subsystem: string
-    season: string
 }
 
-export const NO_FILTERS: PartFilters = { query: "", stage: "", process: "", subsystem: "", season: "" }
+export const NO_FILTERS: PartFilters = { query: "", stage: "", process: "", subsystem: "" }
 
 export function filterParts(parts: Part[], f: PartFilters): Part[] {
     const q = f.query.trim().toLowerCase()
@@ -86,8 +84,7 @@ export function filterParts(parts: Part[], f: PartFilters): Part[] {
         (!q || p.name.toLowerCase().includes(q) || (p.part_number ?? "").toLowerCase().includes(q)) &&
         (!f.stage || p.stage === f.stage) &&
         (!f.process || (p.process ?? "none") === f.process) &&
-        (!f.subsystem || p.subsystem === f.subsystem) &&
-        (!f.season || String(p.season) === f.season))
+        (!f.subsystem || p.subsystem === f.subsystem))
 }
 
 export function isPartDone(part: Pick<Part, "stage">): boolean {

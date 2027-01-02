@@ -9,8 +9,8 @@ const answer = (status: number, detail: unknown) =>
 const shown = () => apiFetch("/parts").then(() => "no error", (err: unknown) => failMessage(err, "Couldn't save the part."))
 
 it("shows the server's sentence, and never a validation list", async () => {
-    answer(409, "That part number is already used this season")
-    expect(await shown()).toBe("That part number is already used this season")
+    answer(409, "Another part already has that number")
+    expect(await shown()).toBe("Another part already has that number")
     answer(422, [{ loc: ["body", "name"], msg: "Field required" }])
     expect(await shown()).toBe("Couldn't save the part.")
 })

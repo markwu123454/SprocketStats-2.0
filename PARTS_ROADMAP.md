@@ -116,13 +116,13 @@ The `/tasks/...` routes go in `endpoints/tasks.py`, where the authorization help
 - `subsystem` adopts existing spelling regardless of case, as `_normalize_area` does.
 - `process` is one of `cnc_router`, `mill`, `lathe`, `laser`, `print_3d`, `sheet_metal`, `manual`, `other`, or null. Validate in Python, with no DB CHECK.
 - A duplicate part number returns 409 on create, edit and restore. Catch the unique violation; don't rely on checking first.
-- Moving into or out of `design` needs `parts.release`. Moves among the other stages, and `qty_made`, need `parts.make`.
+- Moving into or out of `design` needs `parts.edit`: anyone who edits parts marks them ready. Reaching or leaving any stage past `ready`, and `qty_made`, need `parts.make`.
 - The progress update includes `WHERE stage = expected_stage`. No match on an existing part returns 409.
 - Moving to `made` raises `qty_made` to at least `qty_needed`. Changing `qty_made` never changes the stage.
 - Archived parts can't be edited, progressed or newly linked (409).
 - Text limits (400 past them): `name` 200, `part_number`, `subsystem` and `material` 100, `notes` 5000. `part_number` is indexed, and Postgres refuses very long index entries.
 - An unknown part id in a request body is a 400, in the path a 404. An archived one in a body is a 409.
-- Linking and unlinking need `tasks.participate`, `parts.view`, and either task edit rights or `_is_on_task`. Creating a part still needs `parts.edit`.
+- Linking and unlinking need only `tasks.participate` and `parts.view`, on any task in any status. Creating a part still needs `parts.edit`.
 
 **Changes to tasks**
 - `TaskCreate` accepts `part_ids: list[UUID] = []`. Create the task and its links in one transaction; an unknown or archived part means nothing is created.
@@ -162,7 +162,8 @@ The suite has no Postgres. Run the migration twice on a disposable database, or 
 
 ### Parts page
 - Seed from `useBootstrapped("parts", null)`, then refresh, as the task board does.
-- Search name and part number. Filter by stage, process, subsystem and season.
+- Search name and part number. Filter by stage, process and subsystem.
+- The season never appears on screen. The server fills it in.
 - `/parts?part=<id>` opens that part, so tasks and notifications can link to it.
 - Offline shows saved parts with every write control hidden.
 - The quick create form needs only a name. Number, material, process and the rest are optional.
@@ -173,6 +174,7 @@ The suite has no Postgres. Run the migration twice on a disposable database, or 
 - `PartPicker`: "Create part" appears only with `parts.edit`. The new part is selected immediately. Cancelling the task keeps the part.
 - `TaskCard.tsx`: show "3 of 5 parts" when `part_count > 0`, otherwise nothing.
 - Moving a task to review with unfinished parts asks for confirmation through `confirmDialog`. Cover `TaskDetail` and any other control that sends `status: "review"`, except the shop board.
+- A part's details can add it to tasks and remove it, finished tasks included.
 - After a part is linked, unlinked or progressed, refresh the affected task counts.
 
 ### Navigation

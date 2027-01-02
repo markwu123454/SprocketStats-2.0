@@ -5,7 +5,7 @@ import { isPartDone, type Part } from "@/lib/partsApi"
 import { can, getPerm } from "@/lib/permissions"
 import { isTaskBucket, type TaskBucket } from "@/lib/taskBuckets"
 import {
-    claimTask, deleteTask, fetchPeople, fetchTasks,
+    TASKS_CHANGED, claimTask, deleteTask, fetchPeople, fetchTasks,
     type Person, type Task,
 } from "@/lib/tasksApi"
 import { failMessage, startOfTodayMs } from "@/lib/taskFormat"
@@ -274,6 +274,16 @@ export function useTaskBoard(): TaskBoard {
             stop()
             document.removeEventListener("visibilitychange", onVisibilityChange)
         }
+    }, [refreshTasksSilently])
+
+    // A change made elsewhere that landed after its own screen had closed.
+    useEffect(() => {
+        const changed = () => {
+            mutations.current++
+            void refreshTasksSilently()
+        }
+        window.addEventListener(TASKS_CHANGED, changed)
+        return () => window.removeEventListener(TASKS_CHANGED, changed)
     }, [refreshTasksSilently])
 
     const applyTask = useCallback((updated: Task) => {
