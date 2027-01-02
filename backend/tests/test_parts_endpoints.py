@@ -117,12 +117,13 @@ class PartsStore(FakeStore):
 
     async def create_part(self, fields, created_by):
         self._check_number(None, {**fields, "archived_at": None})
-        return self._joined_part(self.parts[self.add_part(**fields, created_by=created_by)])
+        part_id = self.add_part(**fields, created_by=created_by, designer_id=created_by)
+        return self._joined_part(self.parts[part_id])
 
     async def list_part_handoffs(self, part_id):
         return []
 
-    async def update_part(self, part_id, fields, actor_id=None):
+    async def update_part(self, part_id, fields):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
@@ -130,9 +131,9 @@ class PartsStore(FakeStore):
             raise db.PartArchivedError
         self._check_number(p["id"], {**p, **fields})
         p.update(fields)
-        return self._joined_part(p), None
+        return self._joined_part(p)
 
-    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id, take_over=False):
+    async def progress_part(self, part_id, expected_stage, stage, qty_made, actor_id):
         p = self.parts.get(str(part_id))
         if p is None:
             return None
@@ -145,7 +146,7 @@ class PartsStore(FakeStore):
             quantity = max(quantity, p["qty_needed"])
         p["stage"] = stage or p["stage"]
         p["qty_made"] = quantity
-        return self._joined_part(p), None
+        return self._joined_part(p)
 
     async def set_part_archived(self, part_id, archived):
         p = self.parts.get(str(part_id))

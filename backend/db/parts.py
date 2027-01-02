@@ -12,7 +12,7 @@ from typing import NamedTuple
 import asyncpg
 from fastapi import HTTPException
 
-from core.permissions import may_be_on_part
+from core.permissions import can_see_parts, may_be_on_part
 from .connection import DB_NAME, db_connection
 
 logger = logging.getLogger(__name__)
@@ -42,19 +42,19 @@ class PartInstalledError(PartError):
 
 
 class PartAssignedError(PartError):
-    """Someone already owns the part."""
+    """Someone is already making the part."""
 
 
 class PartUnclaimedError(PartError):
-    """Nobody owns the part, so there is nothing to join."""
+    """Nobody is making the part, so there is nothing to join."""
 
 
-class AlreadyAssigneeError(PartError):
-    """The person being added or handed the part already owns it."""
+class AlreadyHoldsPartError(PartError):
+    """The person being added or handed the part already has that place on it."""
 
 
 class PartHandedOnError(PartError):
-    """The owner is no longer who the caller expected."""
+    """The designer or maker is no longer who the caller expected."""
 
 
 class PartLinkError(PartError):
@@ -66,7 +66,8 @@ class PartLinkError(PartError):
 
 
 class Handover(NamedTuple):
-    """A change of owner. `previous` is who lost the part, None if nobody did."""
+    """A change of designer or maker. `previous` is who lost the role, None if
+    nobody did."""
 
     previous: str | None
 
@@ -81,9 +82,15 @@ _SELECT_PART = """
            CASE WHEN c.banned_at IS NULL THEN c.display_name END AS created_by_name,
            (SELECT count(*) FROM task_parts l WHERE l.part_id = p.id) AS task_count,
            d.id AS drawing_id, d.filename AS drawing_filename, d.created_at AS drawing_created_at,
-           CASE WHEN a.banned_at IS NULL THEN p.assignee_id END AS assignee_id,
-           CASE WHEN a.banned_at IS NULL THEN a.display_name END AS assignee_name,
-           CASE WHEN a.banned_at IS NULL AND NOT a.hide_picture THEN a.picture END AS assignee_picture,
+           CASE WHEN ds.banned_at IS NULL THEN p.designer_id END AS designer_id,
+           CASE WHEN ds.banned_at IS NULL THEN ds.display_name END AS designer_name,
+           CASE WHEN ds.banned_at IS NULL AND NOT ds.hide_picture THEN ds.picture END AS designer_picture,
+           CASE WHEN mk.banned_at IS NULL THEN p.maker_id END AS maker_id,
+           CASE WHEN mk.banned_at IS NULL THEN mk.display_name END AS maker_name,
+           CASE WHEN mk.banned_at IS NULL AND NOT mk.hide_picture THEN mk.picture END AS maker_picture,
+           (SELECT count(*) FROM part_notes n
+            LEFT JOIN users nu ON nu.id = n.author_id
+            WHERE n.part_id = p.id AND nu.banned_at IS NULL) AS note_count,
            COALESCE(
                (SELECT json_agg(json_build_object(
                            'id', u.id, 'display_name', u.display_name,
@@ -96,7 +103,8 @@ _SELECT_PART = """
            ) AS contributors
     FROM parts p
     LEFT JOIN users c ON c.id = p.created_by
-    LEFT JOIN users a ON a.id = p.assignee_id
+    LEFT JOIN users ds ON ds.id = p.designer_id
+    LEFT JOIN users mk ON mk.id = p.maker_id
     -- The drawing: the main PDF (see db.part_files).
     LEFT JOIN LATERAL (
         SELECT f.id, f.filename, f.created_at FROM part_files f
@@ -117,7 +125,6 @@ _UPDATABLE_COLUMNS = {
     "process",
     "notes",
     "qty_needed",
-    "assignee_id",
 }
 
 
@@ -194,7 +201,8 @@ async def find_part_subsystem(subsystem: str, exclude_part_id=None) -> str | Non
 
 
 async def create_part(fields: dict, created_by: str) -> asyncpg.Record:
-    """Insert a manual part and return it in the joined shape.
+    """Insert a manual part and return it in the joined shape. Whoever adds it is
+    its designer until someone says otherwise.
 
     :param fields: Column -> value, restricted to `_UPDATABLE_COLUMNS`.
     :raises DuplicatePartNumberError: If the number is taken this season.
@@ -202,31 +210,33 @@ async def create_part(fields: dict, created_by: str) -> asyncpg.Record:
     unknown = set(fields) - _UPDATABLE_COLUMNS
     if unknown:
         raise ValueError(f"create_part got unknown column(s): {sorted(unknown)}")
-    values = {col: value for col, value in fields.items() if col != "assignee_id"}
-    columns = [*values, "created_by"]
+    columns = [*fields, "created_by", "designer_id"]
     placeholders = ", ".join(f"${i}" for i in range(1, len(columns) + 1))
     async with _query("create_part", "Failed to create part") as conn:
-        async with conn.transaction():
-            part_id = await conn.fetchval(
-                f"INSERT INTO parts ({', '.join(columns)}) VALUES ({placeholders}) RETURNING id",
-                *values.values(),
-                created_by,
-            )
-            if fields.get("assignee_id"):
-                await _hand_over(conn, part_id, {"assignee_id": None}, fields["assignee_id"], created_by)
+        part_id = await conn.fetchval(
+            f"INSERT INTO parts ({', '.join(columns)}) VALUES ({placeholders}) RETURNING id",
+            *fields.values(),
+            created_by,
+            created_by,
+        )
     return await get_part(part_id)
 
 
-async def update_part(part_id, fields: dict, actor_id: str | None = None):
-    """Apply a partial edit. Returns the joined row and the `Handover` if the
-    owner changed (else None), or None if there is no such part.
+async def _explain_no_match(part_id) -> asyncpg.Record | None:
+    """Why a guarded update matched nothing: None if there is no such part,
+    `PartArchivedError` if it's archived, else the row as it stands."""
+    row = await get_part(part_id)
+    if row is not None and row["archived_at"] is not None:
+        raise PartArchivedError
+    return row
 
-    `updated_at` only moves if a value actually changes. A new `assignee_id`
-    stops being a contributor; a null one releases the part, so the earliest
-    contributor takes over.
+
+async def update_part(part_id, fields: dict) -> asyncpg.Record | None:
+    """Apply a partial edit and return the joined row, or None if missing.
+
+    `updated_at` only moves if a value actually changes.
 
     :param fields: Column -> new value, restricted to `_UPDATABLE_COLUMNS`.
-    :param actor_id: Who is editing, for the handoff history.
     :raises PartArchivedError: If the part is archived.
     :raises DuplicatePartNumberError: If the number is taken this season.
     """
@@ -236,38 +246,32 @@ async def update_part(part_id, fields: dict, actor_id: str | None = None):
     if unknown:
         raise ValueError(f"update_part got unknown column(s): {sorted(unknown)}")
 
-    columns = {col: value for col, value in fields.items() if col != "assignee_id"}
-    assignments = ", ".join(f"{col} = ${i}" for i, col in enumerate(columns, start=2))
-    differs = " OR ".join(f"{col} IS DISTINCT FROM ${i}" for i, col in enumerate(columns, start=2))
+    assignments = [f"{col} = ${i}" for i, col in enumerate(fields, start=2)]
+    differs = " OR ".join(f"{col} IS DISTINCT FROM ${i}" for i, col in enumerate(fields, start=2))
     query = (
-        f"UPDATE parts SET {assignments}, "
+        f"UPDATE parts SET {', '.join(assignments)}, "
         f"updated_at = CASE WHEN {differs} THEN now() ELSE updated_at END "
         "WHERE id = $1 AND archived_at IS NULL RETURNING id"
     )
-    handover = None
     async with _query("update_part", "Failed to update part") as conn:
-        async with conn.transaction():
-            part = await _lock_part(conn, part_id)
-            if part is None:
-                return None
-            if columns:
-                await conn.fetchval(query, part_id, *columns.values())
-            if "assignee_id" in fields:
-                if fields["assignee_id"] is None:
-                    handover = await _release_assignee(conn, part_id, part, actor_id)
-                else:
-                    handover = await _hand_over(conn, part_id, part, fields["assignee_id"], actor_id)
-    return await get_part(part_id), handover
+        matched = await conn.fetchval(query, part_id, *fields.values())
+    if matched is None:
+        if await _explain_no_match(part_id) is None:
+            return None
+        # Only reachable if it was restored between the update and the re-read.
+        raise PartArchivedError
+    return await get_part(part_id)
 
 
 async def _lock_part(conn, part_id):
     """Lock a part for the rest of the transaction, so that changes to who is on
-    it take turns. Returns None if there is no such part.
+    it and what is written on it take turns. Returns None if there is no such part.
 
     :raises PartArchivedError: If the part is archived.
     """
     part = await conn.fetchrow(
-        "SELECT assignee_id, archived_at, stage FROM parts WHERE id = $1 FOR NO KEY UPDATE", part_id,
+        "SELECT id, name, designer_id, maker_id, archived_at, stage FROM parts WHERE id = $1 FOR NO KEY UPDATE",
+        part_id,
     )
     if part is not None and part["archived_at"] is not None:
         raise PartArchivedError
@@ -275,33 +279,50 @@ async def _lock_part(conn, part_id):
 
 
 async def _visible(conn, user_id: str | None) -> str | None:
-    """An owner as everyone sees them: a banned one counts as nobody."""
+    """A designer or maker as everyone sees them: a banned one counts as nobody."""
     if user_id is None or await conn.fetchval("SELECT banned_at IS NOT NULL FROM users WHERE id = $1", user_id):
         return None
     return user_id
+
+
+async def _replaced(conn, user_id: str | None) -> str | None:
+    """Who to tell that they lost a role: nobody if they can't see parts any more."""
+    if user_id is None:
+        return None
+    person = await conn.fetchrow(
+        "SELECT role, approved_by, onboarding_complete, banned_at FROM users WHERE id = $1", user_id,
+    )
+    return user_id if person is not None and can_see_parts(person) else None
 
 
 async def _drop_contributor(conn, part_id, user_id: str) -> None:
     await conn.execute("DELETE FROM part_contributors WHERE part_id = $1 AND user_id = $2", part_id, user_id)
 
 
-async def _hand_over(conn, part_id, part, to_user: str | None, by_user: str | None,
-                     note: str | None = None) -> Handover | None:
-    """The one place a part's owner changes, and where its history is written.
+_ROLE_COLUMNS = {"designer": "designer_id", "maker": "maker_id"}
 
-    `part` is the row as locked by this transaction. The new owner stops being a
-    contributor. Nothing happens if `to_user` already owns the part.
+
+async def _hand_over(conn, part_id, part, role: str, to_user: str | None, by_user: str | None,
+                     note: str | None = None) -> Handover | None:
+    """The one place a part's designer or maker changes, and where the history of
+    both is written.
+
+    `part` is the row as locked by this transaction. A new maker stops being a
+    helper. Nothing happens if `to_user` already has the role.
     """
-    from_user = part["assignee_id"]
+    column = _ROLE_COLUMNS[role]
+    from_user = part[column]
     if from_user == to_user:
         return None
-    previous = await _visible(conn, from_user)
-    await conn.execute("UPDATE parts SET assignee_id = $2, updated_at = now() WHERE id = $1", part_id, to_user)
-    if to_user is not None:
+    previous = await _replaced(conn, from_user)
+    # Not now(): this may have waited for the lock, and updated_at mustn't go backwards.
+    await conn.execute(f"UPDATE parts SET {column} = $2, updated_at = clock_timestamp() WHERE id = $1", part_id, to_user)
+    if role == "maker" and to_user is not None:
         await _drop_contributor(conn, part_id, to_user)
     await conn.execute(
-        "INSERT INTO part_handoffs (part_id, from_user, to_user, by_user, note) VALUES ($1, $2, $3, $4, $5)",
-        part_id, from_user, to_user, by_user, note,
+        "INSERT INTO part_handoffs (part_id, role, from_user, to_user, by_user, note) "
+        "VALUES ($1, $2, $3, $4, $5, $6)",
+        part_id, role, from_user, to_user, by_user, note,
     )
     return Handover(previous)
 
@@ -322,20 +343,13 @@ async def _successor(conn, part_id) -> str | None:
     return next((r["user_id"] for r in rows if may_be_on_part(r)), None)
 
 
-async def _release_assignee(conn, part_id, part, by_user: str | None) -> Handover | None:
-    """Take the owner off a locked part, promoting a contributor if one may own it."""
-    if part["assignee_id"] is None:
-        return None
-    return await _hand_over(conn, part_id, part, await _successor(conn, part_id), by_user)
-
-
 async def claim_part(part_id, user_id: str) -> asyncpg.Record | None:
-    """Make `user_id` the owner of a part nobody owns. Returns the joined row,
-    or None if there is no such part. The stage is left alone.
+    """Make `user_id` the maker of a part nobody is making. Returns the joined
+    row, or None if there is no such part. The stage is left alone.
 
     :raises PartArchivedError: If the part is archived.
     :raises PartInstalledError: If it is installed.
-    :raises PartAssignedError: If someone owns it, including one who claimed it first.
+    :raises PartAssignedError: If someone is making it, including one who claimed it first.
     """
     async with _query("claim_part", "Failed to claim part") as conn:
         async with conn.transaction():
@@ -344,21 +358,21 @@ async def claim_part(part_id, user_id: str) -> asyncpg.Record | None:
                 return None
             if part["stage"] == "installed":
                 raise PartInstalledError
-            if await _visible(conn, part["assignee_id"]) is not None:
+            if await _visible(conn, part["maker_id"]) is not None:
                 raise PartAssignedError
-            await _hand_over(conn, part_id, part, user_id, user_id)
+            await _hand_over(conn, part_id, part, "maker", user_id, user_id)
     return await get_part(part_id)
 
 
-async def hand_off_part(part_id, actor_id: str, to_user: str | None, expected_assignee_id: str | None,
+async def hand_off_part(part_id, actor_id: str, role: str, to_user: str | None, expected_user_id: str | None,
                         note: str | None, may_move_installed: bool):
-    """Give a part to `to_user` (None: to nobody), only if `expected_assignee_id`
-    still owns it. Returns the joined row and the `Handover`, or None if there is
-    no such part. Who may ask for which hand over is the caller's to check.
+    """Make `to_user` (None: nobody) the part's `role`, only if `expected_user_id`
+    still is. Returns the joined row and the `Handover`, or None if there is no
+    such part. Who may ask is the caller's to check.
 
     :raises PartArchivedError: If the part is archived.
-    :raises PartHandedOnError: If the owner is someone else by now.
-    :raises AlreadyAssigneeError: If `to_user` already owns it.
+    :raises PartHandedOnError: If the role is someone else's by now.
+    :raises AlreadyHoldsPartError: If `to_user` already has it.
     :raises PartInstalledError: If it is installed and `may_move_installed` is False.
     """
     async with _query("hand_off_part", "Failed to hand over part") as conn:
@@ -366,24 +380,24 @@ async def hand_off_part(part_id, actor_id: str, to_user: str | None, expected_as
             part = await _lock_part(conn, part_id)
             if part is None:
                 return None
-            owner = await _visible(conn, part["assignee_id"])
-            if owner != expected_assignee_id:
+            holder = await _visible(conn, part[_ROLE_COLUMNS[role]])
+            if holder != expected_user_id:
                 raise PartHandedOnError
-            if owner == to_user:
-                raise AlreadyAssigneeError
+            if holder == to_user:
+                raise AlreadyHoldsPartError
             if part["stage"] == "installed" and not may_move_installed:
                 raise PartInstalledError
-            handover = await _hand_over(conn, part_id, part, to_user, actor_id, note)
+            handover = await _hand_over(conn, part_id, part, role, to_user, actor_id, note)
     return await get_part(part_id), handover
 
 
 async def list_part_handoffs(part_id) -> list[asyncpg.Record]:
-    """Return the part's last 50 changes of owner, newest first. Banned people
-    are not named, and what they wrote is hidden, as with task notes."""
+    """Return the part's last 50 changes of designer or maker, newest first.
+    Banned people are not named, and what they wrote is hidden, as with task notes."""
     async with _query("list_part_handoffs", "Failed to fetch history") as conn:
         return await conn.fetch(
             """
-            SELECT h.id, h.created_at,
+            SELECT h.id, h.role, h.created_at,
                    CASE WHEN b.banned_at IS NULL THEN h.note END AS note,
                    CASE WHEN f.banned_at IS NULL THEN f.display_name END AS from_name,
                    CASE WHEN t.banned_at IS NULL THEN t.display_name END AS to_name,
@@ -401,26 +415,26 @@ async def list_part_handoffs(part_id) -> list[asyncpg.Record]:
 
 
 async def add_part_contributor(part_id, user_id: str) -> tuple[asyncpg.Record, bool] | None:
-    """Add a contributor to an owned part. Returns the joined row and whether
+    """Add a helper to a part someone is making. Returns the joined row and whether
     they are new to it, or None if there is no such part.
 
     :raises PartArchivedError: If the part is archived.
-    :raises PartUnclaimedError: If nobody owns it.
+    :raises PartUnclaimedError: If nobody is making it.
     :raises PartInstalledError: If it is installed.
-    :raises AlreadyAssigneeError: If `user_id` is the owner.
+    :raises AlreadyHoldsPartError: If `user_id` is the maker.
     """
     async with _query("add_part_contributor", "Failed to add contributor") as conn:
         async with conn.transaction():
             part = await _lock_part(conn, part_id)
             if part is None:
                 return None
-            owner = await _visible(conn, part["assignee_id"])
-            if owner is None:
+            maker = await _visible(conn, part["maker_id"])
+            if maker is None:
                 raise PartUnclaimedError
             if part["stage"] == "installed":
                 raise PartInstalledError
-            if owner == user_id:
-                raise AlreadyAssigneeError
+            if maker == user_id:
+                raise AlreadyHoldsPartError
             result = await conn.execute(
                 "INSERT INTO part_contributors (part_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
                 part_id,
@@ -429,36 +443,39 @@ async def add_part_contributor(part_id, user_id: str) -> tuple[asyncpg.Record, b
     return await get_part(part_id), result != "INSERT 0 0"
 
 
-async def remove_part_contributor(part_id, user_id: str, leaving: bool) -> asyncpg.Record | None:
-    """Take a contributor off a part, if they are one. With `leaving` (they are
-    removing themselves) an owner is released too, and the earliest contributor
+async def remove_part_contributor(part_id, user_id: str, leaving: bool,
+                                  may_move_installed: bool) -> asyncpg.Record | None:
+    """Take a helper off a part, if they are one. With `leaving` (they are
+    removing themselves) a maker gives up the making too, and the earliest helper
     takes over. Returns the joined row, or None if there is no such part.
 
     :raises PartArchivedError: If the part is archived.
+    :raises PartInstalledError: If the maker of an installed part is leaving and
+        `may_move_installed` is False.
     """
     async with _query("remove_part_contributor", "Failed to remove contributor") as conn:
         async with conn.transaction():
             part = await _lock_part(conn, part_id)
             if part is None:
                 return None
-            # Read under the lock: they may have just been promoted to owner.
-            if leaving and part["assignee_id"] == user_id:
-                await _release_assignee(conn, part_id, part, user_id)
+            # Read under the lock: they may have just been promoted to maker.
+            if leaving and part["maker_id"] == user_id:
+                if part["stage"] == "installed" and not may_move_installed:
+                    raise PartInstalledError
+                await _hand_over(conn, part_id, part, "maker", await _successor(conn, part_id), user_id)
             else:
                 await _drop_contributor(conn, part_id, user_id)
     return await get_part(part_id)
 
 
 async def progress_part(part_id, expected_stage: str, stage: str | None, qty_made: int | None,
-                        actor_id: str, take_over: bool = False):
+                        actor_id: str) -> asyncpg.Record | None:
     """Move a part's stage and/or quantity made, only if it is still at
-    `expected_stage`. Returns the joined row and the `Handover` if the owner
-    changed (else None), or None if there is no such part.
+    `expected_stage`. Returns the joined row, or None if there is no such part.
 
     The part is locked, so two people acting on the same stage can't both
     succeed. Moving to `made` raises the quantity made to at least the quantity
-    needed. Moving to `making` makes `actor_id` the owner if nobody is, or if
-    they asked to `take_over`.
+    needed. Starting it makes `actor_id` the maker if nobody is.
 
     :raises PartArchivedError: If the part is archived.
     :raises StaleStageError: If it is no longer at `expected_stage`.
@@ -469,7 +486,6 @@ async def progress_part(part_id, expected_stage: str, stage: str | None, qty_mad
         "THEN GREATEST(COALESCE($4::int, qty_made), qty_needed) "
         "ELSE COALESCE($4::int, qty_made) END"
     )
-    handover = None
     async with _query("progress_part", "Failed to update part") as conn:
         async with conn.transaction():
             part = await _lock_part(conn, part_id)
@@ -491,10 +507,79 @@ async def progress_part(part_id, expected_stage: str, stage: str | None, qty_mad
                 stage,
                 qty_made,
             )
-            if stage == "making" and expected_stage != "making":
-                if take_over or await _visible(conn, part["assignee_id"]) is None:
-                    handover = await _hand_over(conn, part_id, part, actor_id, actor_id)
-    return await get_part(part_id), handover
+            # From `made` it is a correction, which says nothing about who makes it.
+            if stage == "making" and expected_stage in ("design", "ready"):
+                if await _visible(conn, part["maker_id"]) is None:
+                    await _hand_over(conn, part_id, part, "maker", actor_id, actor_id)
+    return await get_part(part_id)
+
+
+# As db.tasks._SELECT_NOTE: a deleted author's note stays, with no name.
+_SELECT_PART_NOTE = """
+    SELECT n.*,
+           u.display_name AS author_name,
+           CASE WHEN u.hide_picture THEN NULL ELSE u.picture END AS author_picture
+    FROM part_notes n
+    LEFT JOIN users u ON u.id = n.author_id
+"""
+
+
+async def list_part_notes(part_id) -> list[asyncpg.Record]:
+    """Return the part's notes, oldest first. A banned member's are hidden."""
+    async with _query("list_part_notes", "Failed to fetch notes") as conn:
+        return await conn.fetch(
+            _SELECT_PART_NOTE + " WHERE n.part_id = $1 AND u.banned_at IS NULL ORDER BY n.created_at ASC, n.id",
+            part_id,
+        )
+
+
+async def get_part_note(note_id) -> asyncpg.Record | None:
+    async with _query("get_part_note", "Failed to fetch note") as conn:
+        return await conn.fetchrow(_SELECT_PART_NOTE + " WHERE n.id = $1", note_id)
+
+
+async def create_part_note(part_id, author_id: str, body: str):
+    """Write a note on a part. Returns the note, the part's id and name, and who
+    should hear of it: the designer, the maker and everyone who wrote on the part
+    before, once each, without the author or anyone who can't see parts any more.
+    None if there is no such part.
+
+    :raises PartArchivedError: If the part is archived.
+    """
+    async with _query("create_part_note", "Failed to create note") as conn:
+        async with conn.transaction():
+            part = await _lock_part(conn, part_id)
+            if part is None:
+                return None
+            note_id = await conn.fetchval(
+                "INSERT INTO part_notes (part_id, author_id, body) VALUES ($1, $2, $3) RETURNING id",
+                part_id, author_id, body,
+            )
+            people = await conn.fetch(
+                """
+                SELECT id, role, approved_by, onboarding_complete, banned_at FROM users
+                WHERE id <> $2 AND id IN (
+                    SELECT designer_id FROM parts WHERE id = $1
+                    UNION SELECT maker_id FROM parts WHERE id = $1
+                    UNION SELECT author_id FROM part_notes WHERE part_id = $1
+                )
+                ORDER BY id
+                """,
+                part_id, author_id,
+            )
+    recipients = [p["id"] for p in people if can_see_parts(p)]
+    return await get_part_note(note_id), {"id": part["id"], "name": part["name"]}, recipients
+
+
+async def delete_part_note(part_id, note_id) -> None:
+    """Delete a note from a part; one already gone is left at that.
+
+    :raises PartArchivedError: If the part is archived.
+    """
+    async with _query("delete_part_note", "Failed to delete note") as conn:
+        async with conn.transaction():
+            await _lock_part(conn, part_id)
+            await conn.execute("DELETE FROM part_notes WHERE id = $1 AND part_id = $2", note_id, part_id)
 
 
 async def set_part_archived(part_id, archived: bool) -> asyncpg.Record | None:
@@ -598,11 +683,15 @@ __all__ = [
     "PartInstalledError",
     "PartAssignedError",
     "PartUnclaimedError",
-    "AlreadyAssigneeError",
+    "AlreadyHoldsPartError",
     "PartHandedOnError",
     "Handover",
     "hand_off_part",
     "list_part_handoffs",
+    "list_part_notes",
+    "get_part_note",
+    "create_part_note",
+    "delete_part_note",
     "list_parts",
     "get_part",
     "list_part_tasks",

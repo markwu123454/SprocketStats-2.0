@@ -401,10 +401,10 @@ def test_confirm_accepts_real_headers_and_returns_the_part(app, store, kind, dat
 
 @pytest.mark.parametrize("action", ["confirm", "main"])
 def test_the_returned_part_shows_the_viewer_their_own_picture(app, store, action):
-    part = store.add_part(assignee_id=CAD["sub"], assignee_picture=None)
+    part = store.add_part(maker_id=CAD["sub"], maker_picture=None)
     file = store.add_file(part, confirmed=action == "main")
     body = _as(app, {**CAD, "picture": "mine"}).post(f"/parts/files/{file}/{action}").json()
-    assert body["assignee_picture"] == "mine"
+    assert body["maker_picture"] == "mine"
 
 
 @pytest.mark.parametrize("kind, data", [
@@ -622,11 +622,16 @@ class FakeConnection:
 
     async def fetchval(self, query, *args):
         query = self._note(query)
+        if query.startswith("SELECT banned_at"):
+            return False
         return self.file_count if query.startswith("SELECT count(*)") else "some-id"
 
     async def fetchrow(self, query, *args):
         self._note(query)
-        return {"id": "some-id", "part_id": "p", "archived_at": self.archived_at, "confirmed_at": self.confirmed_at}
+        return {
+            "id": "some-id", "part_id": "p", "kind": "pdf", "uploaded_by": "u", "designer_id": "someone",
+            "archived_at": self.archived_at, "confirmed_at": self.confirmed_at,
+        }
 
     async def fetch(self, query, *args):
         query = self._note(query)

@@ -102,13 +102,16 @@ _PART_FILES_DDL = """
     CREATE INDEX IF NOT EXISTS part_files_part_id_idx ON part_files (part_id);
 """
 
-# Shared by init_db and migration 23 (idempotent). Who is on a part, as on a
-# task: one owner and any number of contributors. part_handoffs is the history
-# of owners; its time is the clock's, not the transaction's start, so rows that
-# waited for the part's lock still sort in the order they happened.
+# Shared by init_db and migration 23 (idempotent). Who designed a part and who
+# is making it (either may be nobody), the helpers with the making, the history
+# of both and the notes. A handoff's time is the clock's, not the transaction's
+# start, so rows that waited for the part's lock still sort in the order they
+# happened.
 _PART_PEOPLE_DDL = """
-    ALTER TABLE parts ADD COLUMN IF NOT EXISTS assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL;
-    CREATE INDEX IF NOT EXISTS parts_assignee_id_idx ON parts (assignee_id);
+    ALTER TABLE parts ADD COLUMN IF NOT EXISTS designer_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE parts ADD COLUMN IF NOT EXISTS maker_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS parts_designer_id_idx ON parts (designer_id);
+    CREATE INDEX IF NOT EXISTS parts_maker_id_idx ON parts (maker_id);
     CREATE TABLE IF NOT EXISTS part_contributors (
         part_id  UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
         user_id  TEXT        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -118,6 +121,7 @@ _PART_PEOPLE_DDL = """
     CREATE TABLE IF NOT EXISTS part_handoffs (
         id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
         part_id    UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        role       TEXT        NOT NULL CHECK (role IN ('designer','maker')),
         from_user  TEXT        REFERENCES users(id) ON DELETE SET NULL,
         to_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
         by_user    TEXT        REFERENCES users(id) ON DELETE SET NULL,
@@ -125,6 +129,14 @@ _PART_PEOPLE_DDL = """
         created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
     );
     CREATE INDEX IF NOT EXISTS part_handoffs_part_id_idx ON part_handoffs (part_id);
+    CREATE TABLE IF NOT EXISTS part_notes (
+        id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+        part_id    UUID        NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        author_id  TEXT        REFERENCES users(id) ON DELETE SET NULL,
+        body       TEXT        NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS part_notes_part_id_idx ON part_notes (part_id, created_at);
 """
 
 # Shared by init_db and migration 13 (idempotent). A kiosk is registered when a
@@ -1151,8 +1163,16 @@ async def _migration_0022_part_files(conn) -> None:
 
 
 async def _migration_0023_part_people(conn) -> None:
-    """Parts can be assigned, joined and handed over."""
+    """Designed by and Made by on parts, and questions between the two."""
     await conn.execute(_PART_PEOPLE_DDL)
+    # Whoever added an existing part designed it. Not in the DDL, which runs on
+    # every startup and would undo setting a designer free; the history check
+    # does the same for a re-run of this step.
+    await conn.execute("""
+        UPDATE parts SET designer_id = created_by
+        WHERE designer_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM part_handoffs h WHERE h.part_id = parts.id AND h.role = 'designer')
+    """)
 
 
 # Append-only: never edit or renumber a migration that has shipped. Each must

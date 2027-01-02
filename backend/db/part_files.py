@@ -9,7 +9,7 @@ so they can't deadlock each other, and nothing here touches storage.
 
 import asyncpg
 
-from .parts import PartArchivedError, PartError, _query
+from .parts import PartArchivedError, PartError, _hand_over, _query, _visible
 
 
 class TooManyFilesError(PartError):
@@ -46,7 +46,7 @@ async def get_part_file(file_id) -> asyncpg.Record | None:
 # FOR UPDATE rather than SHARE: these writes go on to update the part row, and
 # two holders of a share lock doing that would deadlock.
 async def _lock_part(conn, part_id) -> asyncpg.Record | None:
-    return await conn.fetchrow("SELECT id, archived_at FROM parts WHERE id = $1 FOR UPDATE", part_id)
+    return await conn.fetchrow("SELECT id, designer_id, archived_at FROM parts WHERE id = $1 FOR UPDATE", part_id)
 
 
 async def _lock_file(conn, file_id):
@@ -56,7 +56,7 @@ async def _lock_file(conn, file_id):
     if part_id is None:
         return None
     part = await _lock_part(conn, part_id)
-    file = await conn.fetchrow("SELECT part_id, confirmed_at FROM part_files WHERE id = $1 FOR UPDATE", file_id)
+    file = await conn.fetchrow("SELECT part_id, kind, uploaded_by, confirmed_at FROM part_files WHERE id = $1 FOR UPDATE", file_id)
     if part is None or file is None:
         return None
     return part, file
@@ -109,6 +109,7 @@ async def add_part_file(
 async def confirm_part_file(file_id):
     """Mark a file as checked, which makes it the main one of its kind. Returns
     the part id, or None if the file is gone. Confirming twice changes nothing.
+    A drawing on a part with no designer makes whoever added it the designer.
 
     :raises PartArchivedError: If the part was archived meanwhile.
     """
@@ -127,6 +128,10 @@ async def confirm_part_file(file_id):
                     "WHERE id = $1",
                     file_id,
                 )
+                uploader = file["uploaded_by"]
+                if file["kind"] == "pdf" and uploader and await _visible(conn, part["designer_id"]) is None:
+                    await _hand_over(conn, file["part_id"], part, "designer", uploader, uploader)
+                # Last: the handover's now() is earlier than this clock time.
                 await _touch_part(conn, file["part_id"])
             return file["part_id"]
 

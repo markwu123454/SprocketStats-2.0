@@ -15,8 +15,8 @@ example.com, so they can never sign in with Google; use the dev sign-in):
   attendance leaderboard has numbers) and some absences
 * about 40 tasks in every status, with contributors and notes
 * two dozen parts in every stage and process (two archived), several linked to
-  those tasks, some with an owner, contributors and a handoff history and the
-  rest unclaimed
+  those tasks, each with a designer, some with a maker, helpers, a handoff
+  history and questions with their answers
 * three in-app notifications with responses, and two push messages with
   delivery logs
 * check-ins on the rosters of two events
@@ -131,9 +131,10 @@ TASK_PARTS = {
     "Add bumper mounts to the frame": ["Bumper bracket"],
     "Export drawings for the gearbox plates": ["Gearbox plate", "Gearbox standoff", "Encoder mount"],
 }
-# Part name -> who is on it, owner first. The rest are unclaimed. The scouting
-# lead is banned, so the part they own reads as unclaimed.
-PART_PEOPLE = {
+# Part name -> who is making it, then the helpers. Nobody is making the rest.
+# The banned scouting lead counts as nobody wherever they appear.
+PART_MAKERS = {
+    "Drivetrain side plate": ["manufacturing-6"],
     "Drivetrain cross tube": ["cad-1"],
     "Wheel axle": ["manufacturing-1", "manufacturing-2", "manufacturing-3"],
     "Axle spacer": ["manufacturing-1"],
@@ -145,10 +146,34 @@ PART_PEOPLE = {
     "Gearbox standoff": ["manufacturing-lead", "mentor-1"],
     "Electronics belly pan": ["captain", "manufacturing-5"],
 }
-# Part name -> (the owner before, the note left) for parts that changed hands.
+# A part's designer is whoever added it, unless PART_HANDOFFS gave it on.
+# Part name -> (role, who had it before, note) for the parts that changed hands.
+# The maker or designer after the change is the one above.
 PART_HANDOFFS = {
-    "Wheel axle": ("cad-1", "Stock is cut, two left to turn."),
-    "Gearbox standoff": ("manufacturing-4", None),
+    "Wheel axle": [("maker", "cad-1", "Stock is cut, two left to turn.")],
+    "Gearbox standoff": [("maker", "manufacturing-4", None)],
+    "Elevator gusset": [("designer", "manufacturing-2", "CAD has the newest drawing now.")],
+}
+# Who designs it now, where that isn't who added it.
+PART_DESIGNERS = {"Elevator gusset": "cad-2"}
+# Part name -> (author, what they wrote), oldest first.
+PART_NOTES = {
+    "Wheel axle": [
+        ("manufacturing-1", "Is the snap ring groove 0.9 mm or 1 mm wide?"),
+        ("manufacturing-lead", "1 mm. The drawing is right, the sketch on the whiteboard isn't."),
+    ],
+    "Elevator gusset": [
+        ("manufacturing-2", "Can the two small holes be 4 mm so we use the same bit for all of them?"),
+        ("cad-2", "Yes, go ahead. I'll update the drawing tonight."),
+        ("manufacturing-2", "Thanks, cutting the rest now."),
+    ],
+    "Intake side plate": [
+        ("manufacturing-4", "Which face goes toward the rollers?"),
+    ],
+    "Bearing block": [
+        ("manufacturing-7", "Do these need a chamfer on the bore?"),
+        ("cad-1", "A small one, just enough to start the bearing by hand."),
+    ],
 }
 
 
@@ -381,11 +406,12 @@ async def insert_parts(conn) -> int:
         ids[name] = await conn.fetchval(
             """
             INSERT INTO parts (part_number, name, season, subsystem, material, process, qty_needed, qty_made,
-                               stage, created_by, archived_at, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING id
+                               stage, created_by, designer_id, archived_at, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13) RETURNING id
             """,
             None if number is None else f"3473-{season % 100:02d}-{number}", name, season, subsystem,
             material, process, needed, made, stage, PREFIX + creator,
+            PREFIX + PART_DESIGNERS.get(name, creator),
             now if name in ARCHIVED_PARTS else None, created,
         )
     for title, names in TASK_PARTS.items():
@@ -394,23 +420,37 @@ async def insert_parts(conn) -> int:
                 "INSERT INTO task_parts (task_id, part_id, added_by) "
                 "SELECT id, $2, $3 FROM tasks WHERE title = $1 AND created_by LIKE $4",
                 title, ids[name], PREFIX + "captain", PREFIX + "%")
-    for name, (owner, *helpers) in PART_PEOPLE.items():
-        await conn.execute("UPDATE parts SET assignee_id = $2 WHERE id = $1", ids[name], PREFIX + owner)
+    for name, (maker, *helpers) in PART_MAKERS.items():
+        await conn.execute("UPDATE parts SET maker_id = $2 WHERE id = $1", ids[name], PREFIX + maker)
         # One transaction has one now(), so the position keeps the listed order.
         for position, helper in enumerate(helpers):
             await conn.execute(
                 "INSERT INTO part_contributors (part_id, user_id, added_at) VALUES ($1, $2, $3)",
                 ids[name], PREFIX + helper, now + timedelta(microseconds=position))
-        # The owner claimed it, or an earlier one did and handed it over.
-        first, note = PART_HANDOFFS.get(name, (owner, None))
-        history = [(None, first, first, None, now - timedelta(days=3))]
-        if first != owner:
-            history.append((first, owner, first, note, now - timedelta(days=1)))
-        for before, after, by, why, at in history:
+    creators = {part[1]: part[-1] for part in PARTS}
+    current = {"maker": {name: people[0] for name, people in PART_MAKERS.items()},
+               "designer": {**creators, **PART_DESIGNERS}}
+    for name in ids:
+        changes = PART_HANDOFFS.get(name, [])
+        history = []
+        for role, before, note in changes:
+            # The maker before had claimed it; the first designer is no handoff.
+            if role == "maker":
+                history.append((role, None, before, before, None, now - timedelta(days=3)))
+            history.append((role, before, current[role][name], before, note, now - timedelta(days=1)))
+        if name in PART_MAKERS and "maker" not in {role for role, _, _ in changes}:
+            maker = current["maker"][name]
+            history.append(("maker", None, maker, maker, None, now - timedelta(days=3)))
+        for role, before, after, by, why, at in history:
             await conn.execute(
-                "INSERT INTO part_handoffs (part_id, from_user, to_user, by_user, note, created_at) "
-                "VALUES ($1, $2, $3, $4, $5, $6)",
-                ids[name], before and PREFIX + before, PREFIX + after, PREFIX + by, why, at)
+                "INSERT INTO part_handoffs (part_id, role, from_user, to_user, by_user, note, created_at) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                ids[name], role, before and PREFIX + before, PREFIX + after, PREFIX + by, why, at)
+    for name, notes in PART_NOTES.items():
+        for position, (author, body) in enumerate(notes):
+            await conn.execute(
+                "INSERT INTO part_notes (part_id, author_id, body, created_at) VALUES ($1, $2, $3, $4)",
+                ids[name], PREFIX + author, body, now - timedelta(hours=2 * (len(notes) - position)))
     return len(ids)
 
 
