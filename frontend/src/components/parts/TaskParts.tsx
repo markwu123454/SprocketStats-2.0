@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react"
-import { Plus, Unlink } from "lucide-react"
+import { createPortal } from "react-dom"
+import { Plus, Unlink, Upload } from "lucide-react"
 import Button from "@/components/ui/Button"
 import Skeleton from "@/components/ui/Skeleton"
+import FileButton from "@/components/parts/FileButton"
 import OpenDrawing from "@/components/parts/OpenDrawing"
 import { MakerAndCount, ProblemFlag, StageBadge } from "@/components/parts/PartCard"
 import { PartSheet } from "@/components/parts/PartDetail"
 import PartSearch from "@/components/parts/PartSearch"
 import StepButton from "@/components/parts/StepButton"
+import UploadRow from "@/components/parts/UploadRow"
 import type { OnboardedUser } from "@/contexts/authContext"
 import { createPart, fetchTaskParts, isPartDone, linkTaskParts, partLine, progressPart, unlinkTaskPart, type Part } from "@/lib/partsApi"
 import { subsystemFrom } from "@/lib/partSubsystem"
@@ -14,10 +17,12 @@ import { can } from "@/lib/permissions"
 import { confirmReview } from "@/lib/reviewGuard"
 import { updateTask, type Task } from "@/lib/tasksApi"
 import { Explained, failMessage } from "@/lib/taskFormat"
+import { useFileDrop } from "@/lib/useFileDrop"
 import { useKeepFocus } from "@/lib/useKeepFocus"
 import { usePartBoard } from "@/lib/usePartBoard"
 import { useRemovalFocus } from "@/lib/useRemovalFocus"
 import { useStepUndo } from "@/lib/useStepUndo"
+import { useTaskDrawings } from "@/lib/useTaskDrawings"
 import type { TaskBoard } from "@/lib/useTaskBoard"
 import { compactButtonClass, focusRing, typeH2, waitingClass } from "@/lib/uiClasses"
 
@@ -115,6 +120,19 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
 
     // Any task, whoever made it or is on it.
     const canLink = !offline && can(user.permissions, "tasks.participate") && can(user.permissions, "parts.view")
+    const drawings = useTaskDrawings({
+        board: partBoard, taskTitle: task.title, onTask: canLink ? shown : null, link, onError: board.setActionError,
+        make: async (name, part_number) => {
+            const part = await createPart({ name, part_number, ...subsystemFrom(task.area) })
+            boardNow.current.applyPart(part)
+            setMadeHere(prev => [...prev, part])
+            return part
+        },
+    })
+    // Anywhere on the page while these details are beside it, or on their sheet where they cover it.
+    const overPage = useFileDrop(drawings.take)
+    const overSheet = useFileDrop(drawings.take, section)
+    const dragging = overPage || overSheet
     const summary = offline
         ? (count > 0 ? `${task.parts_made_count} of ${count} made` : null)
         : (total ? `${made} of ${total} made` : null)
@@ -258,6 +276,20 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
             ) : (
                 <div role="status" aria-label="Loading parts"><Skeleton className="h-12 w-full" /></div>
             ))}
+            {drawings.uploads.length > 0 && (
+                <ul aria-label="Uploads" className="divide-y divide-[var(--theme-border)]">
+                    {drawings.uploads.map(u => <UploadRow key={u.key} item={u} note={partBoard.find(u.partId!)?.name} />)}
+                </ul>
+            )}
+            {drawings.working && <p role="status" className="text-xs theme-subtext-color">Adding drawings</p>}
+            {dragging && createPortal(
+                <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 pointer-events-none">
+                    <p className="rounded-2xl border-2 border-dashed theme-outline theme-bg theme-h1-color px-8 py-10 text-lg font-semibold text-center">
+                        Drop drawings to add them to this task
+                    </p>
+                </div>,
+                document.body,
+            )}
             {allMade && (
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                     <span className="text-sm font-semibold theme-text-contrast">All parts made</span>
@@ -278,6 +310,9 @@ export default function TaskParts({ task, board, user }: { task: Task; board: Ta
                             className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg)`}>
                             <Plus size={14} aria-hidden="true" />Link part
                         </button>
+                    )}
+                    {drawings.take && (
+                        <FileButton compact onFiles={drawings.take}><Upload size={14} aria-hidden="true" />Upload drawings</FileButton>
                     )}
                     {inDesign.length > 1 && (
                         <button type="button" aria-disabled={marking} onClick={() => void markAllReady(inDesign)}

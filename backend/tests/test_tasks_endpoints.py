@@ -1115,6 +1115,19 @@ def test_create_assigned_to_self_does_not_push(app, store):
     assert store.pushes == []
 
 
+def test_assignment_push_opens_the_task(app, store, monkeypatch):
+    urls = []
+    monkeypatch.setattr(
+        push_notify, "queue_push_later",
+        lambda user_ids, category, title, body, url=None, tag=None: urls.append(url),
+    )
+    store.add_user("member-2", "Member Two", role="cad_member")
+    resp = _as(app, CAPTAIN).post(
+        "/tasks", json={"title": "Wire it", "bucket": "general", "assignee_id": "member-2"},
+    )
+    assert urls == [f"/tasks?task={resp.json()['id']}"]
+
+
 def test_reassign_pushes_new_assignee_but_resending_same_does_not(app, store):
     store.add_user("member-1", "Member One", role="cad_member")
     store.add_user("member-2", "Member Two", role="cad_member")

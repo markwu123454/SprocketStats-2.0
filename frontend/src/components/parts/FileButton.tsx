@@ -1,11 +1,14 @@
 import { useRef, type Ref } from "react"
 import Button, { type ButtonProps } from "@/components/ui/Button"
 import { ACCEPTED_FILES } from "@/lib/usePartUploads"
+import { compactButtonClass } from "@/lib/uiClasses"
 
 /** A button that opens the phone's or computer's file picker for drawings. */
-export default function FileButton({ onFiles, ref, ...button }: Omit<ButtonProps, "ref" | "onClick"> & {
+export default function FileButton({ onFiles, ref, compact = false, ...button }: Omit<ButtonProps, "ref" | "onClick"> & {
     onFiles: (files: File[]) => void
     ref?: Ref<HTMLButtonElement>
+    /** The small button used inside a list or section. */
+    compact?: boolean
 }) {
     const input = useRef<HTMLInputElement>(null)
     return (
@@ -17,7 +20,10 @@ export default function FileButton({ onFiles, ref, ...button }: Omit<ButtonProps
                     e.target.value = ""
                     if (files.length > 0) onFiles(files)
                 }} />
-            <Button ref={ref} variant="outlined" {...button} onClick={() => input.current?.click()} />
+            {compact ? (
+                <button ref={ref} type="button" disabled={button.disabled} aria-label={button["aria-label"]} onClick={() => input.current?.click()}
+                    className={`${compactButtonClass} border theme-outline theme-text-contrast hover:bg-(--ag-grid-selected-bg) ${button.className ?? ""}`}>{button.children}</button>
+            ) : <Button ref={ref} variant="outlined" {...button} onClick={() => input.current?.click()} />}
         </>
     )
 }

@@ -22,6 +22,11 @@ describe("matching a drawing to a part by its file name", () => {
         expect(found("Arm C.pdf", both)).toBe("a")
     })
 
+    it("takes a left and a right as two parts, not revisions of one", () => {
+        expect(found("Arm_L.pdf", [part("a", null, "Arm")])).toBeNull()
+        expect(matchDrawing("Arm-R.pdf", []).name).toBe("Arm-R")
+    })
+
     it("puts a number ahead of a name", () => {
         expect(found("Spacer.pdf", [part("named", null, "Spacer"), part("numbered", "spacer", "Other")])).toBe("numbered")
     })
